@@ -1,16 +1,25 @@
 <script lang="ts">
-  import { AlertTriangle, CheckCircle2, Eye, Maximize2, X } from 'lucide-svelte'
-  import type { RouteCheckpoint } from '$lib/domain/schema'
+  import { AlertTriangle, CheckCircle2, Eye, Maximize2, Satellite, X } from 'lucide-svelte'
+  import type { MapTheme, RouteCheckpoint } from '$lib/domain/schema'
   import type { SimFrame } from '$lib/engine/simulation'
 
   interface Props {
     checkpoint: RouteCheckpoint
     frame: SimFrame
     expanded: boolean
+    mapTheme?: MapTheme
+    onSwitchToSatellite?: () => void
     onToggleExpand: () => void
   }
 
-  let { checkpoint, frame, expanded, onToggleExpand }: Props = $props()
+  let {
+    checkpoint,
+    frame,
+    expanded,
+    mapTheme = 'day',
+    onSwitchToSatellite,
+    onToggleExpand,
+  }: Props = $props()
   let showMistake = $state(true)
 
   const scene = $derived(checkpoint.laneScene)
@@ -392,20 +401,35 @@
       <div class="p-4 space-y-3 overflow-y-auto custom-scroll">
         {@render roadDiagram('h-52 sm:h-60')}
 
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
           <span class="text-xs text-slate-400 font-medium">{checkpoint.street}</span>
-          <button
-            type="button"
-            onclick={() => (showMistake = !showMistake)}
-            class={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition ${
-              showMistake
-                ? 'bg-red-500/15 border-red-500/40 text-red-300'
-                : 'bg-slate-800 border-slate-700 text-slate-300'
-            }`}
-          >
-            <Eye class="w-3.5 h-3.5" />
-            {showMistake ? 'Showing Fail Traps' : 'Show Fail Traps'}
-          </button>
+          <div class="flex items-center gap-1.5">
+            {#if onSwitchToSatellite && mapTheme !== 'satellite'}
+              <button
+                type="button"
+                onclick={() => {
+                  onSwitchToSatellite()
+                  onToggleExpand()
+                }}
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer transition"
+              >
+                <Satellite class="w-3.5 h-3.5" />
+                View 8cm Real Road
+              </button>
+            {/if}
+            <button
+              type="button"
+              onclick={() => (showMistake = !showMistake)}
+              class={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition ${
+                showMistake
+                  ? 'bg-red-500/15 border-red-500/40 text-red-300'
+                  : 'bg-slate-800 border-slate-700 text-slate-300'
+              }`}
+            >
+              <Eye class="w-3.5 h-3.5" />
+              {showMistake ? 'Showing Fail Traps' : 'Show Fail Traps'}
+            </button>
+          </div>
         </div>
 
         <div class="grid sm:grid-cols-2 gap-2.5">

@@ -4,34 +4,29 @@
     ListChecks,
     Pause,
     Play,
-    RotateCcw,
     Route,
     SkipBack,
     SkipForward,
-    Volume2,
-    VolumeX,
   } from 'lucide-svelte'
-  import type { G2Route } from '$lib/domain/schema'
+  import type { G2Route, MapTheme } from '$lib/domain/schema'
   import { formatDistance } from '$lib/engine/geo'
   import type { SimFrame } from '$lib/engine/simulation'
 
   interface Props {
     route: G2Route
     frame: SimFrame
+    mapTheme: MapTheme
     isPlaying: boolean
     speedMultiplier: number
     quizMode: boolean
     readinessPercent: number
-    voiceEnabled: boolean
     drawerOpen: boolean
     onTogglePlay: () => void
-    onRestart: () => void
     onPrevCheckpoint: () => void
     onNextCheckpoint: () => void
     onCycleSpeed: () => void
     onSeek: (distanceM: number) => void
     onToggleQuizMode: () => void
-    onToggleVoice: () => void
     onOpenRoadView: () => void
     onToggleDrawer: () => void
   }
@@ -39,23 +34,23 @@
   let {
     route,
     frame,
+    mapTheme,
     isPlaying,
     speedMultiplier,
     quizMode,
     readinessPercent,
-    voiceEnabled,
     drawerOpen,
     onTogglePlay,
-    onRestart,
     onPrevCheckpoint,
     onNextCheckpoint,
     onCycleSpeed,
     onSeek,
     onToggleQuizMode,
-    onToggleVoice,
     onOpenRoadView,
     onToggleDrawer,
   }: Props = $props()
+
+  const isDarkMap = $derived(mapTheme !== 'day')
 
   function handleSliderInput(ev: Event) {
     const input = ev.currentTarget as HTMLInputElement
@@ -63,41 +58,43 @@
   }
 </script>
 
-<div class="pointer-events-none fixed bottom-0 inset-x-0 z-30 pb-safe px-2.5 sm:px-4">
+<!-- Single-Row Floating Frosted-Glass Capsule Dock (Zero Clutter on Mobile & Desktop) -->
+<div class="pointer-events-none fixed bottom-0 inset-x-0 z-30 pb-safe px-3 sm:px-4">
   <div
     data-testid="playback-dock"
-    class="pointer-events-auto max-w-3xl mx-auto rounded-2xl bg-slate-900/94 backdrop-blur-md text-white border border-slate-700/80 shadow-2xl px-3 py-2.5 sm:px-4 sm:py-3"
+    class={`pointer-events-auto max-w-xl mx-auto rounded-[24px] px-3 sm:px-4 pt-2 pb-2.5 transition ${
+      isDarkMap
+        ? 'glass-dark text-white border border-white/15'
+        : 'glass-light text-slate-900 border border-white/80'
+    }`}
   >
-    <!-- Interactive Scrubber with Checkpoint Ticks -->
-    <div class="flex items-center gap-2.5 mb-2">
-      <span class="text-[10.5px] font-mono-num text-slate-300 w-12 shrink-0">
+    <!-- Ultra-Clean Hairline Progress Scrubber -->
+    <div class="flex items-center gap-2 mb-2 px-0.5">
+      <span class="text-[10px] font-mono-num font-semibold opacity-65 w-10 shrink-0">
         {formatDistance(frame.distanceM)}
       </span>
-      <div class="relative flex-1 flex items-center">
-        <input
-          type="range"
-          min={0}
-          max={Math.round(frame.totalDistanceM)}
-          value={Math.round(frame.distanceM)}
-          oninput={handleSliderInput}
-          aria-label="Route progress scrubber"
-          class="w-full h-1.5 rounded-lg appearance-none bg-slate-700 accent-blue-500 cursor-pointer"
-        />
-      </div>
-      <span class="text-[10.5px] font-mono-num text-slate-400 w-12 text-right shrink-0">
+      <input
+        type="range"
+        min={0}
+        max={Math.round(frame.totalDistanceM)}
+        value={Math.round(frame.distanceM)}
+        oninput={handleSliderInput}
+        aria-label="Route progress scrubber"
+        class="sim-scrubber flex-1"
+      />
+      <span class="text-[10px] font-mono-num font-semibold opacity-55 w-10 text-right shrink-0">
         {formatDistance(frame.totalDistanceM)}
       </span>
     </div>
 
-    <!-- Primary Controls Row -->
-    <div class="flex items-center justify-between gap-1.5 flex-wrap">
-      <!-- Transport Cluster -->
-      <div class="flex items-center gap-1.5">
+    <!-- Crisp Single-Row Action Bar (Fits 390px iPhone with Zero Wrapping) -->
+    <div class="flex items-center justify-between gap-1">
+      <div class="flex items-center gap-1">
         <button
           type="button"
           data-testid="play-pause-btn"
           onclick={onTogglePlay}
-          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-bold text-xs sm:text-sm shadow-md cursor-pointer transition"
+          class="inline-flex items-center gap-1.5 h-10 px-4 rounded-full bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-bold text-xs sm:text-sm shadow-md cursor-pointer transition"
         >
           {#if isPlaying}
             <Pause class="w-4 h-4 fill-current" />
@@ -113,89 +110,73 @@
           onclick={onPrevCheckpoint}
           aria-label="Previous checkpoint"
           title="Previous checkpoint"
-          class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+          class={`w-9 h-9 rounded-full flex items-center justify-center transition cursor-pointer ${
+            isDarkMap ? 'hover:bg-white/10 text-slate-200' : 'hover:bg-slate-900/6 text-slate-700'
+          }`}
         >
           <SkipBack class="w-4 h-4" />
         </button>
+
         <button
           type="button"
           onclick={onNextCheckpoint}
           aria-label="Next checkpoint"
           title="Next checkpoint"
-          class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+          class={`w-9 h-9 rounded-full flex items-center justify-center transition cursor-pointer ${
+            isDarkMap ? 'hover:bg-white/10 text-slate-200' : 'hover:bg-slate-900/6 text-slate-700'
+          }`}
         >
           <SkipForward class="w-4 h-4" />
         </button>
-        <button
-          type="button"
-          onclick={onRestart}
-          aria-label="Restart route"
-          title="Restart route"
-          class="hidden sm:inline-flex p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
-        >
-          <RotateCcw class="w-4 h-4" />
-        </button>
+
         <button
           type="button"
           data-testid="speed-mult-btn"
           onclick={onCycleSpeed}
-          class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-mono-num font-bold text-slate-100 cursor-pointer"
           title="Playback speed"
+          class={`h-9 px-2.5 rounded-full text-xs font-mono-num font-extrabold transition cursor-pointer ${
+            isDarkMap
+              ? 'bg-white/10 hover:bg-white/15 text-white'
+              : 'bg-slate-900/6 hover:bg-slate-900/12 text-slate-800'
+          }`}
         >
           {speedMultiplier}×
         </button>
       </div>
 
-      <!-- Feature Toggles Cluster -->
-      <div class="flex items-center gap-1.5">
+      <div class="flex items-center gap-1">
         <button
           type="button"
           data-testid="road-view-btn"
           onclick={onOpenRoadView}
-          class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 text-xs font-bold cursor-pointer"
-          title="Open full Road Markings & Lane View"
+          title="Full Ontario Road Markings & Lane View"
+          class={`inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-full text-xs font-bold transition cursor-pointer ${
+            isDarkMap
+              ? 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-400/30'
+              : 'bg-emerald-600/10 hover:bg-emerald-600/18 text-emerald-800 border border-emerald-600/20'
+          }`}
         >
           <Route class="w-3.5 h-3.5" />
-          <span class="hidden sm:inline">Road Markings</span>
-          <span class="sm:hidden">Lanes</span>
+          <span class="hidden sm:inline">Markings</span>
         </button>
 
         <button
           type="button"
           data-testid="quiz-mode-btn"
           onclick={onToggleQuizMode}
-          class={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-bold cursor-pointer transition ${
+          title="Toggle interactive Port Union Quiz Mode"
+          class={`inline-flex items-center gap-1 h-9 px-2.5 sm:px-3 rounded-full text-xs font-bold transition cursor-pointer ${
             quizMode
-              ? 'bg-amber-400 border-amber-300 text-slate-950 shadow-sm'
-              : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+              ? 'bg-amber-400 text-slate-950 shadow-sm'
+              : isDarkMap
+                ? 'bg-white/10 hover:bg-white/15 text-slate-200'
+                : 'bg-slate-900/6 hover:bg-slate-900/12 text-slate-800'
           }`}
-          title="Toggle interactive examiner quizzes at Port Union trap spots"
         >
           <GraduationCap class="w-3.5 h-3.5" />
-          <span>Quiz</span>
+          <span class="hidden sm:inline">Quiz</span>
           {#if quizMode}
-            <span class="text-[10px] font-mono-num px-1 rounded bg-slate-950/15">
-              {readinessPercent}%
-            </span>
-          {/if}
-        </button>
-
-        <button
-          type="button"
-          data-testid="voice-btn"
-          onclick={onToggleVoice}
-          aria-label={voiceEnabled ? 'Mute voice coach' : 'Enable voice coach'}
-          title={voiceEnabled ? 'Voice Coach ON' : 'Voice Coach OFF'}
-          class={`p-2 rounded-xl border cursor-pointer transition ${
-            voiceEnabled
-              ? 'bg-blue-500/25 border-blue-400/50 text-blue-200'
-              : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
-          }`}
-        >
-          {#if voiceEnabled}
-            <Volume2 class="w-4 h-4" />
-          {:else}
-            <VolumeX class="w-4 h-4" />
+            <span class="text-[10px] font-mono-num">{readinessPercent}%</span>
           {/if}
         </button>
 
@@ -203,14 +184,18 @@
           type="button"
           data-testid="drawer-toggle-btn"
           onclick={onToggleDrawer}
-          class={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-bold cursor-pointer transition ${
+          aria-label="Route steps and maneuvers"
+          title={`Route Steps & Maneuvers (${route.checkpoints.length})`}
+          class={`inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-full text-xs font-bold transition cursor-pointer ${
             drawerOpen
-              ? 'bg-white text-slate-950 border-white'
-              : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : isDarkMap
+                ? 'bg-white/10 hover:bg-white/15 text-slate-200'
+                : 'bg-slate-900/6 hover:bg-slate-900/12 text-slate-800'
           }`}
         >
           <ListChecks class="w-3.5 h-3.5" />
-          <span class="hidden sm:inline">Steps ({route.checkpoints.length})</span>
+          <span class="hidden sm:inline">Steps</span>
         </button>
       </div>
     </div>

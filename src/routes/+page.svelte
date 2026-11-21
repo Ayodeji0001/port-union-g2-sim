@@ -65,6 +65,7 @@
   let voiceEnabled = $state(false)
   let roadViewExpanded = $state(false)
   let activeManeuverId: ManeuverGuideId | null = $state(null)
+  // Keep drawer closed by default on BOTH desktop & mobile so the map commands 90%+ of the viewport!
   let drawerOpen = $state(false)
 
   const frame: SimFrame = $derived(
@@ -84,7 +85,6 @@
       : null,
   )
 
-  // Speak voice coach cues when entering a new checkpoint while playing
   let lastSpokenCpId = ''
   $effect(() => {
     const cp = frame.activeCheckpoint
@@ -98,7 +98,6 @@
     )
   })
 
-  // Persist progress via Effect ProgressStore whenever quizzes or visited checkpoints update
   $effect(() => {
     const snapshot = {
       answeredQuizzes: { ...simState.answeredQuizzes },
@@ -112,7 +111,6 @@
     )
   })
 
-  // Main 60fps deterministic Effect-TS simulation loop
   let rafId = 0
   let lastTickMs = 0
 
@@ -148,10 +146,6 @@
   }
 
   onMount(() => {
-    // Open drawer by default on wide desktop screens; keep collapsed on mobile for full-bleed map
-    if (window.innerWidth >= 1120) {
-      drawerOpen = true
-    }
     rafId = window.requestAnimationFrame(tick)
     window.addEventListener('keydown', handleKeydown)
   })
@@ -273,7 +267,7 @@
 </script>
 
 <main class="relative w-full h-[100dvh] overflow-hidden bg-slate-200">
-  <!-- Full-Bleed Google Maps-Style Interactive 3D Map -->
+  <!-- Full-Bleed Cinematic 3D Map & Realistic Vehicle -->
   <MapCanvas
     {route}
     {routeIndex}
@@ -285,48 +279,33 @@
     onSelectCheckpoint={jumpToCheckpoint}
   />
 
-  <!-- Top Google Maps Turn-by-Turn Navigation Banner -->
+  <!-- Top Apple/Google Maps Turn Banner + Attached Mini Lane Guidance Strip -->
   <NavBanner
+    {frame}
+    onOpenRoadView={() => (roadViewExpanded = true)}
+  />
+
+  <!-- Minimal Right Map Controls Rail + Bottom-Left Speed Telemetry + Progressive Whisper -->
+  <DrivingHUD
     routes={G2_ROUTES}
     {activeRouteId}
     {frame}
+    {cameraMode}
     {mapTheme}
+    {cameraLocked}
+    {voiceEnabled}
     onSelectRoute={selectRoute}
     onChangeTheme={(theme) => (mapTheme = theme)}
-  />
-
-  <!-- Live Synchronized Road Markings & Lane PIP (Right side on mobile/desktop when drawer closed, top-left below banner on desktop when drawer open) -->
-  <div
-    class={`fixed z-20 transition-all ${
-      drawerOpen
-        ? 'right-2.5 sm:left-4 sm:right-auto top-36 sm:top-36'
-        : 'right-2.5 sm:right-4 top-36 sm:top-36'
-    }`}
-  >
-    {#if !roadViewExpanded}
-      <RoadMarkingsView
-        checkpoint={frame.activeCheckpoint}
-        {frame}
-        expanded={false}
-        onToggleExpand={() => (roadViewExpanded = true)}
-      />
-    {/if}
-  </div>
-
-  <!-- Left Floating Speed Sign, Signals, Examiner Checks & Camera Toggle -->
-  <DrivingHUD
-    {frame}
-    {cameraMode}
-    {cameraLocked}
     onCycleCamera={cycleCamera}
     onRecenter={() => {
       if (cameraMode === 'overview') cameraMode = '3d-nav'
       cameraLocked = true
     }}
+    onToggleVoice={() => (voiceEnabled = !voiceEnabled)}
     onOpenManeuver={(id) => (activeManeuverId = id)}
   />
 
-  <!-- Collapsible Desktop Side Rail / Mobile Bottom Sheet -->
+  <!-- On-Demand Slide-Over Route Steps / Maneuvers / Pass Traps Drawer -->
   <RouteDrawer
     {route}
     activeCheckpointId={frame.activeCheckpoint.id}
@@ -336,47 +315,47 @@
     onClose={() => (drawerOpen = false)}
     onJumpToCheckpoint={(id) => {
       jumpToCheckpoint(id)
-      if (window.innerWidth < 640) drawerOpen = false
+      drawerOpen = false
     }}
     onOpenManeuver={(id) => {
       activeManeuverId = id
-      if (window.innerWidth < 640) drawerOpen = false
+      drawerOpen = false
     }}
   />
 
-  <!-- Bottom Playback & Feature Dock -->
+  <!-- Ultra-Clean Single-Row Floating Capsule Playback Dock -->
   <PlaybackDock
     {route}
     {frame}
+    {mapTheme}
     isPlaying={simState.isPlaying}
     speedMultiplier={simState.speedMultiplier}
     {quizMode}
     readinessPercent={readiness.percent}
-    {voiceEnabled}
     {drawerOpen}
     onTogglePlay={togglePlay}
-    onRestart={restart}
     onPrevCheckpoint={prevCheckpoint}
     onNextCheckpoint={nextCheckpoint}
     onCycleSpeed={cycleSpeed}
     onSeek={seek}
     onToggleQuizMode={() => (quizMode = !quizMode)}
-    onToggleVoice={() => (voiceEnabled = !voiceEnabled)}
     onOpenRoadView={() => (roadViewExpanded = true)}
     onToggleDrawer={() => (drawerOpen = !drawerOpen)}
   />
 
-  <!-- Expanded Road Markings Studio Modal -->
+  <!-- On-Demand Full Ontario Road Markings Studio -->
   {#if roadViewExpanded}
     <RoadMarkingsView
       checkpoint={frame.activeCheckpoint}
       {frame}
+      {mapTheme}
       expanded={true}
+      onSwitchToSatellite={() => (mapTheme = 'satellite')}
       onToggleExpand={() => (roadViewExpanded = false)}
     />
   {/if}
 
-  <!-- Interactive Quiz Me Decision Check Overlay -->
+  <!-- Interactive Quiz Me Trap Decision Overlay -->
   {#if activeQuizCheckpoint}
     <QuizCard
       checkpoint={activeQuizCheckpoint}
