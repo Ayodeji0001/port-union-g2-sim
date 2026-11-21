@@ -1,0 +1,429 @@
+import { Context, Effect, Layer } from 'effect'
+import type {
+  CoordTuple,
+  G2Route,
+  Gear,
+  QuizAnswerRecord,
+  RouteCheckpoint,
+  TurnSignal,
+} from '../domain/schema'
+import { RouteNotFoundError } from '../domain/schema'
+import { type RouteIndex, sampleRouteAtDistance } from './geo'
+
+export interface SimMachineState {
+  readonly distanceM: number
+  readonly isPlaying: boolean
+  readonly speedMultiplier: number
+  readonly isDwelling: boolean
+  readonly dwellRemainingSec: number
+  readonly dwellCompletedIds: ReadonlySet<string>
+  readonly activeQuizCheckpointId: string | null
+  readonly answeredQuizzes: Readonly<Record<string, QuizAnswerRecord>>
+  readonly visitedCheckpoints: ReadonlySet<string>
+  readonly completed: boolean
+}
+
+export interface SimFrame {
+  readonly distanceM: number
+  readonly totalDistanceM: number
+  readonly progress: number
+  readonly position: CoordTuple
+  readonly bearing: number
+  readonly speedKmh: number
+  readonly speedLimitKmh: number
+  readonly signal: TurnSignal
+  readonly isBraking: boolean
+  readonly gear: Gear
+  readonly activeCheckpoint: RouteCheckpoint
+  readonly nextCheckpoint: RouteCheckpoint | null
+  readonly distanceToNextM: number
+  readonly isDwelling: boolean
+  readonly dwellRemainingSec: number
+  readonly dwellLabel: string | null
+  readonly completedCoords: readonly CoordTuple[]
+  readonly remainingCoords: readonly CoordTuple[]
+}
+
+export interface StepOptions {
+  readonly quizMode: boolean
+}
+
+export interface SimulationEngineShape {
+  readonly createInitialState: (
+    route: G2Route,
+    answeredQuizzes?: Readonly<Record<string, QuizAnswerRecord>>,
+  ) => Effect.Effect<SimMachineState>
+  readonly step: (
+    route: G2Route,
+    index: RouteIndex,
+    state: SimMachineState,
+    deltaSec: number,
+    options: StepOptions,
+  ) => Effect.Effect<SimMachineState>
+  readonly jumpToCheckpoint: (
+    route: G2Route,
+    state: SimMachineState,
+    checkpointId: string,
+  ) => Effect.Effect<SimMachineState, RouteNotFoundError>
+  readonly seekDistance: (
+    route: G2Route,
+    index: RouteIndex,
+    state: SimMachineState,
+    distanceM: number,
+  ) => Effect.Effect<SimMachineState>
+  readonly answerQuiz: (
+    route: G2Route,
+    state: SimMachineState,
+    checkpointId: string,
+    selectedIndex: 0 | 1 | 2,
+  ) => Effect.Effect<SimMachineState, RouteNotFoundError>
+  readonly computeFrame: (
+    route: G2Route,
+    index: RouteIndex,
+    state: SimMachineState,
+  ) => Effect.Effect<SimFrame>
+}
+
+export class SimulationEngine extends Context.Tag('SimulationEngine')<
+  SimulationEngine,
+  SimulationEngineShape
+>() {}
+
+export function getCheckpointContext(
+  checkpoints: readonly RouteCheckpoint[],
+  distanceM: number,
+): {
+  readonly active: RouteCheckpoint
+  readonly next: RouteCheckpoint | null
+  readonly distanceToNextM: number
+} {
+  let active = checkpoints[0]
+  let next: RouteCheckpoint | null = checkpoints[1] ?? null
+
+  for (let i = 0; i < checkpoints.length; i++) {
+    if (distanceM >= checkpoints[i].distanceM - 2) {
+      active = checkpoints[i]
+      next = checkpoints[i + 1] ?? null
+    } else {
+      break
+    }
+  }
+
+  const distanceToNextM = next ? Math.max(0, next.distanceM - distanceM) : 0
+  return { active, next, distanceToNextM }
+}
+
+function computeFrameSync(route: G2Route, index: RouteIndex, state: SimMachineState): SimFrame {
+  const { position, bearing, completedCoords, remainingCoords } = sampleRouteAtDistance(
+    index,
+    state.distanceM,
+  )
+  const { active, next, distanceToNextM } = getCheckpointContext(route.checkpoints, state.distanceM)
+
+  const distSinceActive = Math.max(0, state.distanceM - active.distanceM)
+  let targetSpeed = active.idealSpeedKmh
+  let isBraking = false
+  let signal: TurnSignal = 'none'
+  let gear: Gear = 'D'
+
+  if (state.activeQuizCheckpointId !== null) {
+    targetSpeed = 0
+    isBraking = true
+    gear = 'D'
+    signal = next?.signal ?? active.signal
+  } else if (!state.isPlaying && state.distanceM === 0) {
+    targetSpeed = 0
+    isBraking = false
+    gear = 'P'
+    signal = 'none'
+  } else if (state.isDwelling) {
+    targetSpeed = 0
+    isBraking = true
+    gear = active.dwellGear ?? 'D'
+    signal = active.signal
+  } else if (state.completed) {
+    targetSpeed = 0
+    isBraking = true
+    gear = 'P'
+    signal = 'none'
+  } else {
+    if (distSinceActive < 45 && (active.dwellSeconds || active.kind.startsWith('turn'))) {
+      const ramp = Math.min(1, 0.28 + (distSinceActive / 45) * 0.72)
+      targetSpeed = Math.round(active.idealSpeedKmh * ramp)
+    }
+
+    if (next) {
+      const needsStop = Boolean(next.dwellSeconds && next.dwellSeconds > 0)
+      const needsSlowTurn =
+        next.kind === 'turn-right' || next.kind === 'turn-left' || next.kind === 'arrive-park'
+
+      if (needsStop && distanceToNextM < 75) {
+        const factor = Math.max(0.14, distanceToNextM / 75)
+        targetSpeed = Math.min(targetSpeed, Math.round(active.idealSpeedKmh * factor))
+        isBraking = distanceToNextM < 55
+      } else if (needsSlowTurn && distanceToNextM < 55) {
+        const cornerSpeed = next.kind === 'turn-right' ? 18 : 22
+        const t = Math.max(0, Math.min(1, distanceToNextM / 55))
+        targetSpeed = Math.min(
+          targetSpeed,
+          Math.round(cornerSpeed + (active.idealSpeedKmh - cornerSpeed) * t),
+        )
+        isBraking = distanceToNextM < 40 && targetSpeed < active.idealSpeedKmh - 5
+      }
+
+      // Ontario lead rule: signal 30-70m ahead of turn, lane change, or curbside stop
+      if (next.signal !== 'none' && distanceToNextM <= 70) {
+        signal = next.signal
+      }
+    }
+
+    if (signal === 'none' && active.signal !== 'none' && distSinceActive <= 18) {
+      signal = active.signal
+    }
+  }
+
+  let dwellLabel: string | null = null
+  if (state.isDwelling) {
+    const secs = Math.max(1, Math.ceil(state.dwellRemainingSec))
+    switch (active.kind) {
+      case 'stop-sign':
+        dwellLabel = `Full 3-Sec Stop Behind Line · ${secs}s`
+        break
+      case 'uphill-park':
+        dwellLabel = `Uphill Park · Wheels LEFT + E-Brake (${secs}s)`
+        break
+      case 'parallel-park':
+        dwellLabel = `Parallel Park · Rear Window 360° (${secs}s)`
+        break
+      case 'three-point-turn':
+        dwellLabel = `3-Point Turn · Scan Both Ways (${secs}s)`
+        break
+      case 'arrive-park':
+        dwellLabel = 'Final Plaza Park · Shift P + E-Brake'
+        break
+      default:
+        dwellLabel = `Examiner Check · ${secs}s`
+    }
+  }
+
+  return {
+    distanceM: state.distanceM,
+    totalDistanceM: index.totalLengthM,
+    progress: Math.min(1, state.distanceM / index.totalLengthM),
+    position,
+    bearing,
+    speedKmh: Math.max(0, Math.round(targetSpeed)),
+    speedLimitKmh: active.speedLimitKmh,
+    signal,
+    isBraking,
+    gear,
+    activeCheckpoint: active,
+    nextCheckpoint: next,
+    distanceToNextM: Math.round(distanceToNextM),
+    isDwelling: state.isDwelling,
+    dwellRemainingSec: state.dwellRemainingSec,
+    dwellLabel,
+    completedCoords,
+    remainingCoords,
+  }
+}
+
+export const SimulationEngineLive = Layer.succeed(SimulationEngine, {
+  createInitialState: (route, answeredQuizzes = {}) =>
+    Effect.succeed({
+      distanceM: 0,
+      isPlaying: false,
+      speedMultiplier: 1,
+      isDwelling: false,
+      dwellRemainingSec: 0,
+      dwellCompletedIds: new Set<string>(),
+      activeQuizCheckpointId: null,
+      answeredQuizzes: { ...answeredQuizzes },
+      visitedCheckpoints: new Set<string>([route.checkpoints[0].id]),
+      completed: false,
+    }),
+
+  step: (route, index, state, deltaSec, options) =>
+    Effect.sync(() => {
+      if (!state.isPlaying || state.completed || state.activeQuizCheckpointId !== null) {
+        return state
+      }
+
+      const safeDt = Math.max(0, Math.min(0.25, deltaSec))
+
+      // Handle active dwell countdown (3-sec stop, uphill park, etc.)
+      if (state.isDwelling) {
+        const remaining = state.dwellRemainingSec - safeDt * Math.min(2, state.speedMultiplier)
+        if (remaining > 0) {
+          return { ...state, dwellRemainingSec: remaining }
+        }
+        const { active } = getCheckpointContext(route.checkpoints, state.distanceM)
+        const nextDwellDone = new Set(state.dwellCompletedIds)
+        nextDwellDone.add(active.id)
+        const isFinal = state.distanceM >= index.totalLengthM - 2
+        return {
+          ...state,
+          isDwelling: false,
+          dwellRemainingSec: 0,
+          dwellCompletedIds: nextDwellDone,
+          completed: isFinal,
+          isPlaying: isFinal ? false : state.isPlaying,
+        }
+      }
+
+      const frame = computeFrameSync(route, index, state)
+      // Base speed m/s; keep minimum creep speed so car never freezes approaching a stop
+      const speedMs = Math.max(3.6, (frame.speedKmh * 1000) / 3600)
+      const stepMeters = speedMs * safeDt * state.speedMultiplier
+      let nextDist = Math.min(index.totalLengthM, state.distanceM + stepMeters)
+
+      // Check Quiz-Me trigger (~28m before an unanswered quiz checkpoint)
+      if (options.quizMode) {
+        for (const cp of route.checkpoints) {
+          if (!cp.quiz) continue
+          if (state.answeredQuizzes[cp.id]) continue
+          const triggerAt = Math.max(0, cp.distanceM - 28)
+          if (state.distanceM < triggerAt && nextDist >= triggerAt) {
+            return {
+              ...state,
+              distanceM: triggerAt,
+              activeQuizCheckpointId: cp.id,
+            }
+          }
+        }
+      }
+
+      // Check if we crossed a checkpoint that has a dwell (full stop / maneuver)
+      let triggeredDwellCp: RouteCheckpoint | null = null
+      for (const cp of route.checkpoints) {
+        if (!cp.dwellSeconds || state.dwellCompletedIds.has(cp.id)) continue
+        if (state.distanceM <= cp.distanceM && nextDist >= cp.distanceM) {
+          triggeredDwellCp = cp
+          nextDist = Math.min(index.totalLengthM, cp.distanceM)
+          break
+        }
+      }
+
+      const visited = new Set(state.visitedCheckpoints)
+      for (const cp of route.checkpoints) {
+        if (nextDist >= cp.distanceM - 2) visited.add(cp.id)
+      }
+
+      if (triggeredDwellCp?.dwellSeconds) {
+        return {
+          ...state,
+          distanceM: nextDist,
+          isDwelling: true,
+          dwellRemainingSec: triggeredDwellCp.dwellSeconds,
+          visitedCheckpoints: visited,
+        }
+      }
+
+      if (nextDist >= index.totalLengthM - 0.5) {
+        return {
+          ...state,
+          distanceM: index.totalLengthM,
+          isPlaying: false,
+          completed: true,
+          visitedCheckpoints: visited,
+        }
+      }
+
+      return {
+        ...state,
+        distanceM: nextDist,
+        visitedCheckpoints: visited,
+      }
+    }),
+
+  jumpToCheckpoint: (route, state, checkpointId) => {
+    const target = route.checkpoints.find((c) => c.id === checkpointId)
+    if (!target) {
+      return Effect.fail(new RouteNotFoundError({ routeId: checkpointId }))
+    }
+    const doneBefore = new Set<string>()
+    const visited = new Set<string>()
+    for (const cp of route.checkpoints) {
+      if (cp.distanceM < target.distanceM) {
+        doneBefore.add(cp.id)
+        visited.add(cp.id)
+      }
+    }
+    visited.add(target.id)
+    return Effect.succeed({
+      ...state,
+      distanceM: target.distanceM,
+      isDwelling: false,
+      dwellRemainingSec: 0,
+      dwellCompletedIds: doneBefore,
+      activeQuizCheckpointId: null,
+      visitedCheckpoints: visited,
+      completed: false,
+    })
+  },
+
+  seekDistance: (route, index, state, distanceM) =>
+    Effect.sync(() => {
+      const clamped = Math.max(0, Math.min(index.totalLengthM, distanceM))
+      const doneBefore = new Set<string>()
+      const visited = new Set<string>()
+      for (const cp of route.checkpoints) {
+        if (cp.distanceM <= clamped) {
+          doneBefore.add(cp.id)
+          visited.add(cp.id)
+        }
+      }
+      return {
+        ...state,
+        distanceM: clamped,
+        isDwelling: false,
+        dwellRemainingSec: 0,
+        dwellCompletedIds: doneBefore,
+        activeQuizCheckpointId: null,
+        visitedCheckpoints: visited,
+        completed: clamped >= index.totalLengthM - 0.5,
+      }
+    }),
+
+  answerQuiz: (route, state, checkpointId, selectedIndex) => {
+    const cp = route.checkpoints.find((c) => c.id === checkpointId)
+    if (!cp?.quiz) {
+      return Effect.fail(new RouteNotFoundError({ routeId: checkpointId }))
+    }
+    const correct = cp.quiz.correctIndex === selectedIndex
+    return Effect.succeed({
+      ...state,
+      activeQuizCheckpointId: null,
+      answeredQuizzes: {
+        ...state.answeredQuizzes,
+        [checkpointId]: { selectedIndex, correct },
+      },
+    })
+  },
+
+  computeFrame: (route, index, state) => Effect.sync(() => computeFrameSync(route, index, state)),
+})
+
+export function computeReadinessScore(
+  route: G2Route,
+  answeredQuizzes: Readonly<Record<string, QuizAnswerRecord>>,
+): {
+  readonly totalQuizzes: number
+  readonly answeredCount: number
+  readonly correctCount: number
+  readonly percent: number
+} {
+  const quizCheckpoints = route.checkpoints.filter((c) => c.quiz !== undefined)
+  const totalQuizzes = quizCheckpoints.length
+  let answeredCount = 0
+  let correctCount = 0
+  for (const cp of quizCheckpoints) {
+    const rec = answeredQuizzes[cp.id]
+    if (rec) {
+      answeredCount++
+      if (rec.correct) correctCount++
+    }
+  }
+  const percent = answeredCount === 0 ? 100 : Math.round((correctCount / answeredCount) * 100)
+  return { totalQuizzes, answeredCount, correctCount, percent }
+}

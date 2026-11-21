@@ -1,0 +1,18 @@
+{
+  "name": "Port Union G2 Road Test Simulator",
+  "short_name": "Port Union G2",
+  "description": "Interactive Google Maps-style G2 driving test simulator for Toronto Port Union DriveTest Centre (91 Rylander Blvd).",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f1f5f9",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
