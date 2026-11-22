@@ -5,7 +5,13 @@ test.describe('Port Union G2 Simulator E2E (Desktop & Mobile)', () => {
     page,
   }) => {
     const pageErrors: string[] = []
+    const deprecationWarnings: string[] = []
     page.on('pageerror', (err) => pageErrors.push(err.message))
+    page.on('console', (msg) => {
+      if (msg.type() === 'warning' && /RGBELoader|PCFSoftShadowMap|deprecated/i.test(msg.text())) {
+        deprecationWarnings.push(msg.text())
+      }
+    })
 
     await page.goto('/')
 
@@ -44,9 +50,11 @@ test.describe('Port Union G2 Simulator E2E (Desktop & Mobile)', () => {
     await expect(page.getByTestId('world-3d-canvas')).toBeVisible()
     await page.getByTestId('view-chase-btn').click()
 
-    // Cycle 3D player vehicle to Tesla Model S GLB
+    // Cycle 3D player vehicles: Pearl Coupe -> Tesla Model S -> Navy Touring Sedan (no autonomous pod!)
     await page.getByTestId('vehicle-switch-btn').click()
     await expect(page.getByTestId('vehicle-switch-btn')).toContainText('TSLA')
+    await page.getByTestId('vehicle-switch-btn').click()
+    await expect(page.getByTestId('vehicle-switch-btn')).toContainText('SDN')
 
     // Switch to Full-Screen Map Mode, switch to 3D Vector Map, and return to 3D Chase
     await page.getByTestId('view-map-btn').click()
@@ -63,11 +71,18 @@ test.describe('Port Union G2 Simulator E2E (Desktop & Mobile)', () => {
     await expect(page.getByTestId('live-speed')).toHaveText('0')
 
     expect(pageErrors).toEqual([])
+    expect(deprecationWarnings).toEqual([])
   })
 
   test('supports Quiz Me trap check flow and interactive Maneuver Visualizer', async ({ page }) => {
     const pageErrors: string[] = []
+    const deprecationWarnings: string[] = []
     page.on('pageerror', (err) => pageErrors.push(err.message))
+    page.on('console', (msg) => {
+      if (msg.type() === 'warning' && /RGBELoader|PCFSoftShadowMap|deprecated/i.test(msg.text())) {
+        deprecationWarnings.push(msg.text())
+      }
+    })
 
     await page.goto('/')
 
@@ -94,5 +109,6 @@ test.describe('Port Union G2 Simulator E2E (Desktop & Mobile)', () => {
     await expect(page.getByTestId('maneuver-modal')).toBeHidden()
 
     expect(pageErrors).toEqual([])
+    expect(deprecationWarnings).toEqual([])
   })
 })

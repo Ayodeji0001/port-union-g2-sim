@@ -1,10 +1,25 @@
 import { PORT_UNION_BUILDINGS, PORT_UNION_ROADS } from '$lib/data/portUnionWorld'
 import { G2_ROUTES } from '$lib/data/routes'
 import type { CoordTuple } from '$lib/domain/schema'
-import { buildRouteIndex, sampleRouteAtDistance } from '$lib/engine/geo'
-import { offsetLateral } from '$lib/engine/traffic'
+import { buildRouteIndex, sampleRouteAtDistance, toRad } from '$lib/engine/geo'
 
 export type WorldRoad = (typeof PORT_UNION_ROADS)[number]
+
+/** Offset a WGS84 point laterally relative to a road bearing (positive = right side of travel) */
+function offsetCoordLateral(
+  coord: CoordTuple,
+  bearingDegrees: number,
+  rightMeters: number,
+): CoordTuple {
+  if (Math.abs(rightMeters) < 0.01) return coord
+  const perpRad = toRad((bearingDegrees + 90) % 360)
+  const dNorth = Math.cos(perpRad) * rightMeters
+  const dEast = Math.sin(perpRad) * rightMeters
+  const latRad = toRad(coord[1])
+  const dLat = dNorth / 111320
+  const dLon = dEast / (111320 * Math.cos(latRad))
+  return [coord[0] + dLon, coord[1] + dLat]
+}
 
 const ORIGIN_LON = -79.15242
 const ORIGIN_LAT = 43.79715
@@ -34,6 +49,22 @@ export function getElevationAtXZ(x: number, z: number): number {
   const fall = 1 - smoothstep(10, 105, x)
   const lat = 1 - smoothstep(12, 55, Math.abs(z + 312))
   return 2.6 * rise * fall * lat
+}
+
+/**
+ * Compute smooth forward pitch angle (radians, positive = nose UP uphill) along a compass bearing.
+ * Matches Three.js YXZ Euler rotation.x where local -Z is forward!
+ */
+export function computeRoadSlopePitchRad(x: number, z: number, bearingDeg: number): number {
+  const rad = toRad(bearingDeg)
+  const fwdX = Math.sin(rad)
+  const fwdZ = -Math.cos(rad)
+  const stepM = 1.8
+  const yAhead = getElevationAtXZ(x + fwdX * stepM, z + fwdZ * stepM)
+  const yBehind = getElevationAtXZ(x - fwdX * stepM, z - fwdZ * stepM)
+  const dy = yAhead - yBehind
+  if (Math.abs(dy) < 1e-4) return 0
+  return Math.atan2(dy, stepM * 2)
 }
 
 /** Shortest Euclidean distance from point (px, pz) to segment (x0, z0)-(x1, z1) */
@@ -379,8 +410,8 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
     // Place STOP sign or far-side traffic signal strictly OUTSIDE BOTH roads on the right curb verge!
     if (signKind === 'signal') {
       // Far-right sidewalk corner STRAIGHT AHEAD across the intersection (clear of both incoming & right-turn exit roads!)
-      const aheadCoord = offsetLateral(barSample.position, (barSample.bearing + 270) % 360, 22)
-      const sigCoord = offsetLateral(aheadCoord, barSample.bearing, roadWidth / 2 + 2.2)
+      const aheadCoord = offsetCoordLateral(barSample.position, (barSample.bearing + 270) % 360, 22)
+      const sigCoord = offsetCoordLateral(aheadCoord, barSample.bearing, roadWidth / 2 + 2.2)
       const [sx, sz] = lngLatToWorldXZ(sigCoord)
       signals.push({
         id: `sig-${id}`,
@@ -391,7 +422,11 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
         roadWidth,
       })
     } else {
-      const signCoord = offsetLateral(barSample.position, barSample.bearing, roadWidth / 2 + 1.35)
+      const signCoord = offsetCoordLateral(
+        barSample.position,
+        barSample.bearing,
+        roadWidth / 2 + 1.35,
+      )
       const [sx, sz] = lngLatToWorldXZ(signCoord)
       signs.push({
         id: `sign-${id}`,
@@ -406,7 +441,7 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
     // Painted turn arrow directly centered in the approaching player's driving lane 15m before stop bar!
     if (turnArrow && stopDistM > 20) {
       const arrowSample = sampleRouteAtDistance(idx, stopDistM - 12)
-      const arrowCoord = offsetLateral(arrowSample.position, arrowSample.bearing, laneOffsetM)
+      const arrowCoord = offsetCoordLateral(arrowSample.position, arrowSample.bearing, laneOffsetM)
       const [ax, az] = lngLatToWorldXZ(arrowCoord)
       arrows.push({
         id: `arrow-${id}`,
@@ -447,8 +482,12 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
     roadWidth: 14.4,
   })
   // Far-right corner STRAIGHT AHEAD across Rylander Blvd (clear of both Kingston Rd and Rylander Blvd!)
-  const krAhead = offsetLateral(kingRylApproach.position, (kingRylApproach.bearing + 270) % 360, 26)
-  const krSigCoord = offsetLateral(krAhead, kingRylApproach.bearing, 14.4 / 2 + 2.2)
+  const krAhead = offsetCoordLateral(
+    kingRylApproach.position,
+    (kingRylApproach.bearing + 270) % 360,
+    26,
+  )
+  const krSigCoord = offsetCoordLateral(krAhead, kingRylApproach.bearing, 14.4 / 2 + 2.2)
   const [krSx, krSz] = lngLatToWorldXZ(krSigCoord)
   signals.push({
     id: 'sig-kingston-rylander',
@@ -460,7 +499,7 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
   })
   const krArrowSample = sampleRouteAtDistance(idxA, 1698)
   const [krAx, krAz] = lngLatToWorldXZ(
-    offsetLateral(krArrowSample.position, krArrowSample.bearing, 5.35),
+    offsetCoordLateral(krArrowSample.position, krArrowSample.bearing, 5.35),
   )
   arrows.push({
     id: 'arrow-kingston-rylander',
@@ -498,7 +537,7 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
     kind: 'max40' | 'max60',
   ) => {
     const s = sampleRouteAtDistance(idx, distM)
-    const coord = offsetLateral(s.position, s.bearing, roadWidth / 2 + 1.4)
+    const coord = offsetCoordLateral(s.position, s.bearing, roadWidth / 2 + 1.4)
     const [x, z] = lngLatToWorldXZ(coord)
     signs.push({ id, x, z, coord, approachBearingDeg: s.bearing, kind })
   }
@@ -513,7 +552,7 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
   // Straight lane arrow mid-Sheppard Ave E right curb lane
   const shepStraight = sampleRouteAtDistance(idxA, 1185)
   const [ssx, ssz] = lngLatToWorldXZ(
-    offsetLateral(shepStraight.position, shepStraight.bearing, 5.35),
+    offsetCoordLateral(shepStraight.position, shepStraight.bearing, 5.35),
   )
   arrows.push({
     id: 'arrow-sheppard-straight',
@@ -524,4 +563,52 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
   })
 
   return { crosswalks, signs, signals, arrows, intersectionPads }
+}
+
+/** Generate iconic Scarborough red fire hydrants cleanly on residential curbs (strictly outside all roads!) */
+export function computeSafeFireHydrantPlacements(
+  roads: readonly WorldRoad[] = PORT_UNION_ROADS,
+  maxHydrants = 24,
+): readonly [number, number][] {
+  const plazaDrivePts = getPlazaDrivewayPoints()
+  const out: [number, number][] = []
+
+  for (const road of roads) {
+    if (road.width < 8.0) continue
+    let accum = 34
+    for (let i = 1; i < road.pts.length; i++) {
+      const [x0, z0] = road.pts[i - 1]
+      const [x1, z1] = road.pts[i]
+      const seg = Math.hypot(x1 - x0, z1 - z0)
+      if (seg < 12) continue
+      const rx = -(z1 - z0) / seg
+      const rz = (x1 - x0) / seg
+      for (let d = accum; d < seg; d += 92) {
+        if (out.length >= maxHydrants) return out
+        const t = d / seg
+        const hx = x0 + (x1 - x0) * t + rx * (road.width / 2 + 1.45)
+        const hz = z0 + (z1 - z0) * t + rz * (road.width / 2 + 1.45)
+        if (isPointNearAnyRoadOrPlaza(hx, hz, 1.15, roads, plazaDrivePts)) continue
+        if (out.some(([ox, oz]) => Math.hypot(hx - ox, hz - oz) < 35)) continue
+        out.push([hx, hz])
+      }
+      accum = 92 - ((seg - accum) % 92)
+    }
+  }
+  return out
+}
+
+export interface BusShelterPlacement {
+  readonly x: number
+  readonly z: number
+  readonly bearingDeg: number
+}
+
+/** Exact glass-and-steel Toronto TTC Bus Shelter on Kingston Rd right where TTC Bus 86 pauses! */
+export function getKingstonTtcBusShelterPlacement(): BusShelterPlacement {
+  const idxA = buildRouteIndex(G2_ROUTES[0].coordinates)
+  const stopSample = sampleRouteAtDistance(idxA, 1585)
+  const shelterCoord = offsetCoordLateral(stopSample.position, stopSample.bearing, 14.4 / 2 + 2.35)
+  const [x, z] = lngLatToWorldXZ(shelterCoord)
+  return { x, z, bearingDeg: stopSample.bearing }
 }
