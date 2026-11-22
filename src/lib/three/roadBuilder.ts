@@ -2,27 +2,17 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { PORT_UNION_BUILDINGS, PORT_UNION_ROADS } from '$lib/data/portUnionWorld'
 import type { CoordTuple, G2Route } from '$lib/domain/schema'
+import {
+  computeRouteRoadFurniture,
+  computeSafeStreetLampPlacements,
+  computeSafeTreePlacements,
+  getElevationAtXZ,
+  getPlazaDrivewayPoints,
+  lngLatToWorldXZ,
+  PLAZA_DRIVEWAY_WIDTH_M,
+} from './worldLayout'
 
-const ORIGIN_LON = -79.15242
-const ORIGIN_LAT = 43.79715
-const COS_LAT = Math.cos((ORIGIN_LAT * Math.PI) / 180)
-
-/** Convert WGS84 [lon, lat] to local Three.js Y-up metric coordinates [x (East), z (South)] */
-export function lngLatToWorldXZ(coord: CoordTuple): [number, number] {
-  const x = (coord[0] - ORIGIN_LON) * 111320 * COS_LAT
-  const z = -(coord[1] - ORIGIN_LAT) * 111320
-  return [x, z]
-}
-
-/** Realistic Port Union elevation profile (Durness Ave has the famous gentle uphill grade!) */
-export function getElevationAtXZ(x: number, z: number): number {
-  if (z > -375 && z < -250 && x > -300 && x < 200) {
-    const eastProgress = Math.max(0, Math.min(1, (x + 280) / 420))
-    const latBlend = 1 - Math.abs(z + 315) / 65
-    return eastProgress * 2.8 * Math.max(0, latBlend)
-  }
-  return 0
-}
+export { getElevationAtXZ, lngLatToWorldXZ }
 
 function loadTiledTexture(
   loader: THREE.TextureLoader,
@@ -192,6 +182,32 @@ function createSignCanvasTexture(kind: 'stop' | 'max40' | 'max60'): THREE.Canvas
       ctx.font = '700 28px Inter, system-ui, sans-serif'
       ctx.fillText('km/h', size / 2, 222)
     }
+  }
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  return tex
+}
+
+/** Authentic Ontario red/white "ALL WAY" rectangular sub-plaque mounted under 4-way STOP signs */
+function createAllWayPlaqueTexture(): THREE.CanvasTexture {
+  const w = 256
+  const h = 96
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')
+  if (ctx) {
+    ctx.fillStyle = '#c81e1e'
+    ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = '#ffffff'
+    ctx.lineWidth = 8
+    ctx.strokeRect(8, 8, w - 16, h - 16)
+    ctx.fillStyle = '#ffffff'
+    ctx.font = '900 44px Inter, system-ui, sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('ALL WAY', w / 2, h / 2 + 2)
   }
   const tex = new THREE.CanvasTexture(canvas)
   tex.colorSpace = THREE.SRGBColorSpace
@@ -766,13 +782,8 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
   asphaltGeos.push(plazaLotGeo)
 
   const plazaDriveGeo = buildRoadRibbonGeometry(
-    [
-      [0, 12],
-      [-10, -26],
-      [-24, -68],
-      [-29, -84],
-    ],
-    9.4,
+    getPlazaDrivewayPoints(),
+    PLAZA_DRIVEWAY_WIDTH_M,
     0.026,
     10,
   )
@@ -803,17 +814,51 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     root.add(m)
   }
 
-  // 4. MERGED Yellow DriveTest Parking Stalls (1 draw call!)
-  const yellowGeos: THREE.BufferGeometry[] = []
-  for (let row = 0; row < 2; row++) {
-    const rowX = row === 0 ? -18 : 18
-    for (let i = 0; i < 11; i++) {
-      const bayZ = -18 + i * 3.1
-      const g = new THREE.PlaneGeometry(5.6, 0.14)
-      g.rotateX(-Math.PI / 2)
-      g.translate(rowX, 0.042, bayZ)
-      yellowGeos.push(g)
+  // Compute exact route-derived crosswalks, STOP bars, signs, signals, arrows & intersection pads
+  const furniture = computeRouteRoadFurniture()
+
+  // 3b. MERGED Clean Asphalt Intersection Junction Pads (sits above lane stripes 0.044, below crosswalks 0.056!)
+  const padGeos: THREE.BufferGeometry[] = []
+  for (const pad of furniture.intersectionPads) {
+    const g = new THREE.CircleGeometry(pad.radius, 18)
+    const uv = g.getAttribute('uv')
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) * (pad.radius / 6), uv.getY(i) * (pad.radius / 6))
     }
+    g.rotateX(-Math.PI / 2)
+    g.translate(pad.x, getElevationAtXZ(pad.x, pad.z) + 0.049, pad.z)
+    padGeos.push(g)
+  }
+  const mergedPads = safeMerge(padGeos)
+  if (mergedPads) {
+    const m = new THREE.Mesh(mergedPads, asphaltMat)
+    m.receiveShadow = true
+    root.add(m)
+  }
+
+  // 4. MERGED Yellow DriveTest Parking Stalls (aligned cleanly around the (0,0) start/finish bay!)
+  const yellowGeos: THREE.BufferGeometry[] = []
+  // Front-facing DriveTest examination bays flanking & framing (0,0)
+  for (let i = -5; i <= 6; i++) {
+    const lineX = -1.65 + i * 3.3
+    const g = new THREE.PlaneGeometry(0.14, 5.6)
+    g.rotateX(-Math.PI / 2)
+    g.translate(lineX, 0.042, 0.4)
+    yellowGeos.push(g)
+  }
+  // Rear stop-line across examination bay row
+  const bayBackLine = new THREE.PlaneGeometry(36.4, 0.16)
+  bayBackLine.rotateX(-Math.PI / 2)
+  bayBackLine.translate(0, 0.042, 3.2)
+  yellowGeos.push(bayBackLine)
+
+  // East & West flanking visitor rows well clear of the exit driveway
+  for (let i = 0; i < 8; i++) {
+    const bayZ = -20 + i * 3.2
+    const g = new THREE.PlaneGeometry(5.6, 0.14)
+    g.rotateX(-Math.PI / 2)
+    g.translate(22, 0.042, bayZ)
+    yellowGeos.push(g)
   }
   const mergedYellow = safeMerge(yellowGeos)
   if (mergedYellow) {
@@ -825,40 +870,31 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     root.add(m)
   }
 
-  // 5. MERGED Bold White Ontario STOP Bars + Zebra Crosswalks (1 draw call!)
-  const crosswalkLocations: readonly { coord: CoordTuple; bearing: number; width: number }[] = [
-    { coord: [-79.15278, 43.79772], bearing: 0, width: 9.0 }, // 91 Rylander Plaza Exit
-    { coord: [-79.15486, 43.79745], bearing: 270, width: 9.2 }, // Rylander x Tideswell
-    { coord: [-79.15072, 43.80025], bearing: 90, width: 9.0 }, // Durness x Durnford
-    { coord: [-79.15062, 43.80088], bearing: 0, width: 9.2 }, // Durnford x Sheppard
-    { coord: [-79.15573, 43.80306], bearing: 35, width: 9.2 }, // Vandorf x Sheppard
-    { coord: [-79.14622, 43.79898], bearing: 122, width: 14.4 }, // Sheppard x Kingston
-    { coord: [-79.14925, 43.7971], bearing: 235, width: 14.4 }, // Kingston x Rylander
-  ]
+  // 5. MERGED Bold White Ontario STOP Bars + Zebra Crosswalks (100% route-derived!)
   const whitePaintGeos: THREE.BufferGeometry[] = []
   const tmpMat4 = new THREE.Matrix4()
   const tmpQuat = new THREE.Quaternion()
   const tmpPos = new THREE.Vector3()
   const tmpScale = new THREE.Vector3(1, 1, 1)
 
-  for (const cw of crosswalkLocations) {
-    const [cx, cz] = lngLatToWorldXZ(cw.coord)
-    const cy = getElevationAtXZ(cx, cz) + 0.055
-    const rotY = -(cw.bearing * Math.PI) / 180
+  for (const cw of furniture.crosswalks) {
+    const cy = getElevationAtXZ(cw.x, cw.z) + 0.056
+    const rotY = -(cw.bearingDeg * Math.PI) / 180
     tmpQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY)
-    tmpPos.set(cx, cy, cz)
+    tmpPos.set(cw.x, cy, cw.z)
     tmpMat4.compose(tmpPos, tmpQuat, tmpScale)
 
-    const stopBar = new THREE.PlaneGeometry(cw.width * 0.46, 0.56)
+    // Bold white Ontario STOP bar across the approaching right half, 2.5m behind the crosswalk
+    const stopBar = new THREE.PlaneGeometry(cw.roadWidth * 0.44, 0.56)
     stopBar.rotateX(-Math.PI / 2)
-    stopBar.translate(cw.width * 0.24, 0, 3.2)
+    stopBar.translate(cw.roadWidth * 0.24, 0, 2.5)
     stopBar.applyMatrix4(tmpMat4)
     whitePaintGeos.push(stopBar)
 
-    const stripeCount = Math.max(5, Math.floor(cw.width / 1.15))
-    const step = (cw.width - 1.2) / stripeCount
+    const stripeCount = Math.max(5, Math.floor(cw.roadWidth / 1.15))
+    const step = (cw.roadWidth - 1.2) / stripeCount
     for (let i = 0; i <= stripeCount; i++) {
-      const sx = -(cw.width - 1.2) / 2 + i * step
+      const sx = -(cw.roadWidth - 1.2) / 2 + i * step
       const stripe = new THREE.PlaneGeometry(0.5, 2.35)
       stripe.rotateX(-Math.PI / 2)
       stripe.translate(sx, 0, 0)
@@ -897,24 +933,12 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
       depthWrite: false,
     }),
   }
-  const laneArrows: readonly {
-    coord: CoordTuple
-    bearing: number
-    kind: 'straight' | 'right' | 'left'
-  }[] = [
-    { coord: [-79.15262, 43.79752], bearing: 345, kind: 'left' }, // Plaza exit turning left on Rylander
-    { coord: [-79.1546, 43.79748], bearing: 270, kind: 'right' }, // Rylander approaching Tideswell
-    { coord: [-79.1489, 43.80018], bearing: 122, kind: 'straight' }, // Sheppard Ave E right lane
-    { coord: [-79.14655, 43.79914], bearing: 122, kind: 'right' }, // Sheppard approaching Kingston Rd
-    { coord: [-79.14885, 43.79734], bearing: 235, kind: 'right' }, // Kingston Rd approaching Rylander
-  ]
-  for (const ar of laneArrows) {
-    const [ax, az] = lngLatToWorldXZ(ar.coord)
-    const ay = getElevationAtXZ(ax, az) + 0.058
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.8), arrowMats[ar.kind])
+  for (const ar of furniture.arrows) {
+    const ay = getElevationAtXZ(ar.x, ar.z) + 0.058
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 3.6), arrowMats[ar.kind])
     mesh.rotation.x = -Math.PI / 2
-    mesh.rotation.z = -(ar.bearing * Math.PI) / 180
-    mesh.position.set(ax, ay, az)
+    mesh.rotation.z = -(ar.bearingDeg * Math.PI) / 180
+    mesh.position.set(ar.x, ay, ar.z)
     mesh.receiveShadow = true
     root.add(mesh)
   }
@@ -1026,45 +1050,21 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
   addMergedBuildingMesh(plazaGeos, plazaMat, true)
   addMergedBuildingMesh(roofGeos, roofMat, true)
 
-  // Architectural "DriveTest · Toronto Port Union · 91 Rylander Blvd" Fascia Signboard at Plaza!
-  const dtSignMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(16.5, 2.2, 0.35),
-    new THREE.MeshStandardMaterial({
-      map: createDriveTestSignTexture(),
-      roughness: 0.38,
-      metalness: 0.12,
-    }),
-  )
-  dtSignMesh.position.set(16, 4.9, 34)
-  dtSignMesh.rotation.y = Math.PI
+  // Architectural "DriveTest · Toronto Port Union · 91 Rylander Blvd" Fascia Signboard mounted flush outside North Plaza wall!
+  const dtSignMat = new THREE.MeshStandardMaterial({
+    map: createDriveTestSignTexture(),
+    roughness: 0.38,
+    metalness: 0.12,
+  })
+  const dtSignMesh = new THREE.Mesh(new THREE.BoxGeometry(16.5, 2.2, 0.35), dtSignMat)
+  dtSignMesh.position.set(24.4, 4.75, -54.8)
+  dtSignMesh.rotation.y = 0.281
   dtSignMesh.castShadow = true
   root.add(dtSignMesh)
 
-  // 7. Photorealistic Multi-Lobe Organic Ontario Boulevard Trees (2 InstancedMeshes with per-tree natural tones!)
-  const treeCoords: [number, number][] = []
-  for (const road of PORT_UNION_ROADS) {
-    const spacing = road.lanes >= 4 ? 34 : 25
-    let accum = 11
-    for (let i = 1; i < road.pts.length; i++) {
-      const [x0, z0] = road.pts[i - 1]
-      const [x1, z1] = road.pts[i]
-      const seg = Math.hypot(x1 - x0, z1 - z0)
-      if (seg < 2) continue
-      const rx = -(z1 - z0) / seg
-      const rz = (x1 - x0) / seg
-      for (let d = accum; d < seg; d += spacing) {
-        const t = d / seg
-        const px = x0 + (x1 - x0) * t
-        const pz = z0 + (z1 - z0) * t
-        const offset = road.width / 2 + 4.8
-        treeCoords.push([px + rx * offset, pz + rz * offset])
-        if (i % 2 === 0) treeCoords.push([px - rx * offset, pz - rz * offset])
-      }
-      accum = spacing - ((seg - accum) % spacing)
-    }
-  }
-
-  const maxTrees = Math.min(treeCoords.length, 300)
+  // 7. Photorealistic Multi-Lobe Organic Ontario Boulevard Trees (strictly clear of ALL roads, sidewalks & driveways!)
+  const treeCoords = computeSafeTreePlacements()
+  const maxTrees = treeCoords.length
   const trunkGeo = new THREE.CylinderGeometry(0.16, 0.32, 3.6, 7)
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x46362b, roughness: 0.96 })
   const crownGeo = createOrganicCrownGeometry()
@@ -1111,31 +1111,9 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
   root.add(trunks)
   root.add(crowns)
 
-  // 7b. Galvanized Toronto Streetlamps along Port Union Roads (InstancedMesh: 2 draw calls!)
-  const lampPositions: { x: number; z: number; rotY: number }[] = []
-  for (const road of PORT_UNION_ROADS) {
-    if (road.width < 8.5) continue
-    let accum = 18
-    for (let i = 1; i < road.pts.length; i++) {
-      const [x0, z0] = road.pts[i - 1]
-      const [x1, z1] = road.pts[i]
-      const seg = Math.hypot(x1 - x0, z1 - z0)
-      if (seg < 4) continue
-      const dx = (x1 - x0) / seg
-      const dz = (z1 - z0) / seg
-      const rx = -dz
-      const rz = dx
-      const rotY = Math.atan2(dx, dz)
-      for (let d = accum; d < seg; d += 52) {
-        const t = d / seg
-        const px = x0 + (x1 - x0) * t + rx * (road.width / 2 + 1.1)
-        const pz = z0 + (z1 - z0) * t + rz * (road.width / 2 + 1.1)
-        lampPositions.push({ x: px, z: pz, rotY })
-      }
-      accum = 52 - ((seg - accum) % 52)
-    }
-  }
-  const lampCount = Math.min(lampPositions.length, 95)
+  // 7b. Galvanized Toronto Streetlamps (strictly clear of cross-roads, arms overhanging 100% INWARD over the asphalt!)
+  const lampPositions = computeSafeStreetLampPlacements()
+  const lampCount = lampPositions.length
   const poleMat = new THREE.MeshStandardMaterial({
     color: 0x8e99a8,
     metalness: 0.74,
@@ -1143,7 +1121,8 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
   })
   const lampPoleGeo = new THREE.CylinderGeometry(0.08, 0.13, 7.2, 6)
   const lampArmGeo = new THREE.BoxGeometry(1.9, 0.1, 0.12)
-  lampArmGeo.translate(-0.95, 3.5, 0)
+  // Extend arm along local +X so rotY = atan2(-inwardZ, inwardX) points 100% INWARD over the street!
+  lampArmGeo.translate(0.95, 3.5, 0)
   const mergedLampPole = safeMerge([lampPoleGeo, lampArmGeo])
   const streetLampBulbMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 })
   if (mergedLampPole && lampCount > 0) {
@@ -1162,11 +1141,7 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
       dummy.updateMatrix()
       polesInst.setMatrixAt(i, dummy.matrix)
 
-      dummy.position.set(
-        lp.x - Math.cos(lp.rotY) * 1.65,
-        ly + 7.05,
-        lp.z + Math.sin(lp.rotY) * 1.65,
-      )
+      dummy.position.set(lp.x + lp.inwardX * 1.65, ly + 7.05, lp.z + lp.inwardZ * 1.65)
       dummy.updateMatrix()
       bulbsInst.setMatrixAt(i, dummy.matrix)
     }
@@ -1174,54 +1149,42 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     root.add(bulbsInst)
   }
 
-  // 8. Authentic Octagonal Ontario STOP & MAXIMUM 40/60 Signs Facing Directly Toward Approaching Drivers!
-  // Math: BoxGeometry +Z face faces approaching driver when rotation.y = -(approachBearing * PI / 180)
+  // 8. Authentic Octagonal Ontario STOP (+ "ALL WAY" plaque) & MAXIMUM 40/60 Signs on Right Curb Verge!
   const stopTex = createSignCanvasTexture('stop')
+  const allWayTex = createAllWayPlaqueTexture()
   const max40Tex = createSignCanvasTexture('max40')
   const max60Tex = createSignCanvasTexture('max60')
-
-  const roadSigns: readonly {
-    coord: CoordTuple
-    approachBearing: number
-    kind: 'stop' | 'max40' | 'max60'
-  }[] = [
-    { coord: [-79.15262, 43.79765], approachBearing: 350, kind: 'stop' }, // Exiting 91 Rylander Plaza Northbound!
-    { coord: [-79.15472, 43.79736], approachBearing: 270, kind: 'stop' }, // Rylander Westbound -> Tideswell
-    { coord: [-79.15522, 43.79825], approachBearing: 0, kind: 'max40' }, // Tideswell Northbound
-    { coord: [-79.15082, 43.80015], approachBearing: 90, kind: 'stop' }, // Durness Eastbound -> Durnford
-    { coord: [-79.15015, 43.80058], approachBearing: 122, kind: 'max60' }, // Sheppard Ave E Eastbound
-    { coord: [-79.14712, 43.79842], approachBearing: 235, kind: 'max60' }, // Kingston Rd Southwestbound
-    { coord: [-79.14965, 43.79732], approachBearing: 270, kind: 'max40' }, // Rylander Westbound return
-  ]
 
   const signBackMat = new THREE.MeshStandardMaterial({
     color: 0xb8c2ce,
     metalness: 0.45,
     roughness: 0.48,
   })
+  const stopFrontMat = new THREE.MeshStandardMaterial({
+    map: stopTex,
+    alphaTest: 0.4,
+    roughness: 0.42,
+  })
+  const allWayFrontMat = new THREE.MeshStandardMaterial({
+    map: allWayTex,
+    roughness: 0.42,
+  })
+  const max40FrontMat = new THREE.MeshStandardMaterial({ map: max40Tex, roughness: 0.42 })
+  const max60FrontMat = new THREE.MeshStandardMaterial({ map: max60Tex, roughness: 0.42 })
 
-  for (const s of roadSigns) {
-    const [sx, sz] = lngLatToWorldXZ(s.coord)
-    const sy = getElevationAtXZ(sx, sz)
+  for (const s of furniture.signs) {
+    const sy = getElevationAtXZ(s.x, s.z)
     const sg = new THREE.Group()
-    sg.position.set(sx, sy, sz)
-    sg.rotation.y = -(s.approachBearing * Math.PI) / 180
+    sg.position.set(s.x, sy, s.z)
+    sg.rotation.y = -(s.approachBearingDeg * Math.PI) / 180
 
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.75, 8), poleMat)
     pole.position.y = 1.375
     sg.add(pole)
 
-    const faceTex = s.kind === 'stop' ? stopTex : s.kind === 'max40' ? max40Tex : max60Tex
-    if (s.kind === 'stop') {
+    if (s.kind === 'stop' || s.kind === 'stop-all-way') {
       // True Octagonal Red Ontario STOP Sign!
-      const stopFront = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.88, 0.88),
-        new THREE.MeshStandardMaterial({
-          map: faceTex,
-          alphaTest: 0.4,
-          roughness: 0.42,
-        }),
-      )
+      const stopFront = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.88), stopFrontMat)
       stopFront.position.set(0, 2.68, 0.03)
       sg.add(stopFront)
 
@@ -1230,8 +1193,21 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
       stopBack.rotation.y = Math.PI / 8
       stopBack.position.set(0, 2.68, 0.01)
       sg.add(stopBack)
+
+      if (s.kind === 'stop-all-way') {
+        const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.24, 0.03), [
+          signBackMat,
+          signBackMat,
+          signBackMat,
+          signBackMat,
+          allWayFrontMat,
+          signBackMat,
+        ])
+        plaque.position.set(0, 2.08, 0.02)
+        sg.add(plaque)
+      }
     } else {
-      const faceMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.42 })
+      const faceMat = s.kind === 'max40' ? max40FrontMat : max60FrontMat
       const board = new THREE.Mesh(new THREE.BoxGeometry(0.82, 1.02, 0.04), [
         signBackMat,
         signBackMat,
@@ -1246,49 +1222,49 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     root.add(sg)
   }
 
-  // Working 3D Ontario Overhead Traffic Signals (Sheppard × Kingston & Kingston × Rylander)
+  // Working 3D Ontario Overhead Cantilever Traffic Signals (Far-Right Corner, Clear of Both Roads!)
   const trafficLights: BuiltWorldHandles['trafficLights'] = []
-  const signalSpots: readonly { coord: CoordTuple; bearing: number }[] = [
-    { coord: [-79.14635, 43.79912], bearing: 122 },
-    { coord: [-79.14912, 43.79718], bearing: 235 },
-  ]
-  for (const sp of signalSpots) {
-    const [lx, lz] = lngLatToWorldXZ(sp.coord)
-    const ly = getElevationAtXZ(lx, lz)
-    const lg = new THREE.Group()
-    lg.position.set(lx, ly, lz)
-    lg.rotation.y = -(sp.bearing * Math.PI) / 180
+  const signalHeadMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.42 })
+  const lensGeo = new THREE.SphereGeometry(0.14, 8, 8)
 
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 6.4, 8), poleMat)
-    mast.position.y = 3.2
+  for (const sp of furniture.signals) {
+    const ly = getElevationAtXZ(sp.x, sp.z)
+    const lg = new THREE.Group()
+    lg.position.set(sp.x, ly, sp.z)
+    lg.rotation.y = -(sp.approachBearingDeg * Math.PI) / 180
+
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.19, 6.6, 8), poleMat)
+    mast.position.y = 3.3
     lg.add(mast)
 
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 6.2, 8), poleMat)
+    // Cantilever arm extends left (-X) across the approaching lanes from the far-right sidewalk pole
+    const armLen = sp.roadWidth >= 14 ? 8.2 : 6.2
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, armLen, 8), poleMat)
     arm.rotation.z = Math.PI / 2
-    arm.position.set(-3.1, 6.1, 0)
+    arm.position.set(-armLen / 2, 6.25, 0)
     lg.add(arm)
-
-    const head = new THREE.Mesh(
-      new THREE.BoxGeometry(0.46, 1.38, 0.42),
-      new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.42 }),
-    )
-    head.position.set(-4.6, 5.6, 0)
-    lg.add(head)
 
     const redMat = new THREE.MeshBasicMaterial({ color: 0x3b0a0a })
     const amberMat = new THREE.MeshBasicMaterial({ color: 0x3b1a03 })
     const greenMat = new THREE.MeshBasicMaterial({ color: 0x22c55e })
-    const lensGeo = new THREE.SphereGeometry(0.14, 8, 8)
 
-    const r = new THREE.Mesh(lensGeo, redMat)
-    r.position.set(-4.6, 6.0, 0.22)
-    lg.add(r)
-    const a = new THREE.Mesh(lensGeo, amberMat)
-    a.position.set(-4.6, 5.6, 0.22)
-    lg.add(a)
-    const g = new THREE.Mesh(lensGeo, greenMat)
-    g.position.set(-4.6, 5.2, 0.22)
-    lg.add(g)
+    // Dual Ontario overhead signal heads (curb lane + passing lane)
+    const headOffsets = sp.roadWidth >= 14 ? [-3.8, -7.2] : [-4.6]
+    for (const hx of headOffsets) {
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.38, 0.42), signalHeadMat)
+      head.position.set(hx, 5.75, 0)
+      lg.add(head)
+
+      const r = new THREE.Mesh(lensGeo, redMat)
+      r.position.set(hx, 6.15, 0.22)
+      lg.add(r)
+      const a = new THREE.Mesh(lensGeo, amberMat)
+      a.position.set(hx, 5.75, 0.22)
+      lg.add(a)
+      const g = new THREE.Mesh(lensGeo, greenMat)
+      g.position.set(hx, 5.35, 0.22)
+      lg.add(g)
+    }
 
     trafficLights.push({ redMat, amberMat, greenMat })
     root.add(lg)

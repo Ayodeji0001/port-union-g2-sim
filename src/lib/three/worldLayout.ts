@@ -1,0 +1,527 @@
+import { PORT_UNION_BUILDINGS, PORT_UNION_ROADS } from '$lib/data/portUnionWorld'
+import { G2_ROUTES } from '$lib/data/routes'
+import type { CoordTuple } from '$lib/domain/schema'
+import { buildRouteIndex, sampleRouteAtDistance } from '$lib/engine/geo'
+import { offsetLateral } from '$lib/engine/traffic'
+
+export type WorldRoad = (typeof PORT_UNION_ROADS)[number]
+
+const ORIGIN_LON = -79.15242
+const ORIGIN_LAT = 43.79715
+const COS_LAT = Math.cos((ORIGIN_LAT * Math.PI) / 180)
+
+/** Convert WGS84 [lon, lat] to local Three.js Y-up metric coordinates [x (East), z (South)] */
+export function lngLatToWorldXZ(coord: CoordTuple): [number, number] {
+  const x = (coord[0] - ORIGIN_LON) * 111320 * COS_LAT
+  const z = -(coord[1] - ORIGIN_LAT) * 111320
+  return [x, z]
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(0.001, edge1 - edge0)))
+  return t * t * (3 - 2 * t)
+}
+
+/**
+ * Smooth continuous Port Union elevation profile (Durness Ave has a gentle mid-block uphill crest).
+ * Returns strictly 0.0m at BOTH Tideswell Blvd (x=-278) and Durnford Rd (x=+136) so intersecting
+ * streets and sidewalks NEVER create concrete step walls!
+ */
+export function getElevationAtXZ(x: number, z: number): number {
+  if (z <= -365 || z >= -245 || x <= -245 || x >= 105) return 0
+  // Smooth bell along Durness Ave mid-block (-245..+105), peaking at +2.6m around x=-40
+  const rise = smoothstep(-245, -110, x)
+  const fall = 1 - smoothstep(10, 105, x)
+  const lat = 1 - smoothstep(12, 55, Math.abs(z + 312))
+  return 2.6 * rise * fall * lat
+}
+
+/** Shortest Euclidean distance from point (px, pz) to segment (x0, z0)-(x1, z1) */
+export function distPointToSegmentXZ(
+  px: number,
+  pz: number,
+  x0: number,
+  z0: number,
+  x1: number,
+  z1: number,
+): number {
+  const dx = x1 - x0
+  const dz = z1 - z0
+  const l2 = dx * dx + dz * dz
+  if (l2 < 1e-6) return Math.hypot(px - x0, pz - z0)
+  const t = Math.max(0, Math.min(1, ((px - x0) * dx + (pz - z0) * dz) / l2))
+  return Math.hypot(px - (x0 + t * dx), pz - (z0 + t * dz))
+}
+
+function pointInPolygonXZ(
+  px: number,
+  pz: number,
+  ring: readonly (readonly [number, number])[],
+): boolean {
+  let inside = false
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0]
+    const zi = ring[i][1]
+    const xj = ring[j][0]
+    const zj = ring[j][1]
+    const intersects = zi > pz !== zj > pz && px < ((xj - xi) * (pz - zi)) / (zj - zi + 1e-9) + xi
+    if (intersects) inside = !inside
+  }
+  return inside
+}
+
+/**
+ * Exact 91 Rylander Blvd Plaza Exit & Return Driveway centerline derived directly from Route A [0..2],
+ * ensuring 100% paved asphalt coverage with zero grass clipping on both departure and return!
+ */
+export function getPlazaDrivewayPoints(): readonly [number, number][] {
+  const r1 = G2_ROUTES[0].coordinates
+  const p0 = lngLatToWorldXZ(r1[0])
+  const p1 = lngLatToWorldXZ(r1[1])
+  const p2 = lngLatToWorldXZ(r1[2])
+  // Extend slightly back into lot (+12m) and slightly into Rylander Blvd (-4m) for seamless junction
+  const dxStart = p1[0] - p0[0]
+  const dzStart = p1[1] - p0[1]
+  const lStart = Math.hypot(dxStart, dzStart) || 1
+  const backPt: [number, number] = [
+    p0[0] - (dxStart / lStart) * 14,
+    p0[1] - (dzStart / lStart) * 14,
+  ]
+
+  const dxEnd = p2[0] - p1[0]
+  const dzEnd = p2[1] - p1[1]
+  const lEnd = Math.hypot(dxEnd, dzEnd) || 1
+  const joinPt: [number, number] = [p2[0] + (dxEnd / lEnd) * 3.5, p2[1] + (dzEnd / lEnd) * 3.5]
+
+  return [backPt, p0, p1, p2, joinPt]
+}
+
+export const PLAZA_DRIVEWAY_WIDTH_M = 11.2
+
+/** Check whether an (x, z) point lies inside or within `marginM` of any paved road, sidewalk, or plaza lot */
+export function isPointNearAnyRoadOrPlaza(
+  x: number,
+  z: number,
+  marginM: number,
+  roads: readonly WorldRoad[] = PORT_UNION_ROADS,
+  plazaDrivePts: readonly [number, number][] = getPlazaDrivewayPoints(),
+): boolean {
+  // Plaza parking apron around 91 Rylander Blvd
+  if (x > -62 - marginM && x < 78 + marginM && z > -36 - marginM && z < 38 + marginM) {
+    return true
+  }
+  // Plaza driveway ribbon
+  const driveHalf = PLAZA_DRIVEWAY_WIDTH_M / 2 + marginM
+  for (let i = 1; i < plazaDrivePts.length; i++) {
+    if (
+      distPointToSegmentXZ(
+        x,
+        z,
+        plazaDrivePts[i - 1][0],
+        plazaDrivePts[i - 1][1],
+        plazaDrivePts[i][0],
+        plazaDrivePts[i][1],
+      ) < driveHalf
+    ) {
+      return true
+    }
+  }
+  // All 80 OSM roads
+  for (const r of roads) {
+    const hw = r.width / 2 + marginM
+    for (let i = 1; i < r.pts.length; i++) {
+      if (
+        distPointToSegmentXZ(x, z, r.pts[i - 1][0], r.pts[i - 1][1], r.pts[i][0], r.pts[i][1]) < hw
+      ) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+/** Generate boulevard trees strictly outside ALL roads, sidewalks, plaza driveway, and buildings */
+export function computeSafeTreePlacements(
+  roads: readonly WorldRoad[] = PORT_UNION_ROADS,
+  maxTrees = 260,
+): readonly [number, number][] {
+  const plazaDrivePts = getPlazaDrivewayPoints()
+  const out: [number, number][] = []
+
+  for (const road of roads) {
+    const spacing = road.lanes >= 4 ? 34 : 26
+    let accum = 12
+    for (let i = 1; i < road.pts.length; i++) {
+      const [x0, z0] = road.pts[i - 1]
+      const [x1, z1] = road.pts[i]
+      const seg = Math.hypot(x1 - x0, z1 - z0)
+      if (seg < 4) continue
+      const rx = -(z1 - z0) / seg
+      const rz = (x1 - x0) / seg
+
+      for (let d = accum; d < seg; d += spacing) {
+        const t = d / seg
+        const px = x0 + (x1 - x0) * t
+        const pz = z0 + (z1 - z0) * t
+        const offset = road.width / 2 + 4.8
+        const candidates: [number, number][] = [[px + rx * offset, pz + rz * offset]]
+        if (i % 2 === 0) candidates.push([px - rx * offset, pz - rz * offset])
+
+        for (const [cx, cz] of candidates) {
+          if (out.length >= maxTrees) return out
+          // Must stay strictly clear of ALL paved roads + sidewalks (+2.4m clearance beyond asphalt!)
+          if (isPointNearAnyRoadOrPlaza(cx, cz, 2.4, roads, plazaDrivePts)) continue
+          // Keep clear of building interiors
+          let insideBuilding = false
+          for (const b of PORT_UNION_BUILDINGS) {
+            if (b.ring.length >= 3 && pointInPolygonXZ(cx, cz, b.ring)) {
+              insideBuilding = true
+              break
+            }
+          }
+          if (insideBuilding) continue
+          // Avoid overlapping an already placed tree
+          if (out.some(([ox, oz]) => Math.hypot(cx - ox, cz - oz) < 7)) continue
+          out.push([cx, cz])
+        }
+      }
+      accum = spacing - ((seg - accum) % spacing)
+    }
+  }
+  return out
+}
+
+export interface StreetLampPlacement {
+  readonly x: number
+  readonly z: number
+  /** Exact Y-rotation so a local arm extending along +X points INWARD directly over the road center! */
+  readonly rotY: number
+  /** Unit vector in XZ plane pointing inward toward road center (for bulb placement & unit-test verification) */
+  readonly inwardX: number
+  readonly inwardZ: number
+}
+
+/** Generate galvanized streetlamps strictly outside cross-roads with arms overhanging INWARD over the street */
+export function computeSafeStreetLampPlacements(
+  roads: readonly WorldRoad[] = PORT_UNION_ROADS,
+  maxLamps = 90,
+): readonly StreetLampPlacement[] {
+  const plazaDrivePts = getPlazaDrivewayPoints()
+  const out: StreetLampPlacement[] = []
+
+  for (const road of roads) {
+    if (road.width < 8.5) continue
+    let accum = 20
+    for (let i = 1; i < road.pts.length; i++) {
+      const [x0, z0] = road.pts[i - 1]
+      const [x1, z1] = road.pts[i]
+      const seg = Math.hypot(x1 - x0, z1 - z0)
+      if (seg < 6) continue
+      const dx = (x1 - x0) / seg
+      const dz = (z1 - z0) / seg
+      // Right-hand outward normal from road centerline
+      const rx = -dz
+      const rz = dx
+
+      for (let d = accum; d < seg; d += 54) {
+        if (out.length >= maxLamps) return out
+        const t = d / seg
+        const centerX = x0 + (x1 - x0) * t
+        const centerZ = z0 + (z1 - z0) * t
+        const px = centerX + rx * (road.width / 2 + 1.25)
+        const pz = centerZ + rz * (road.width / 2 + 1.25)
+
+        // Ensure pole never lands inside ANY other cross-road or plaza driveway!
+        let hitsCrossRoad = false
+        for (const r2 of roads) {
+          if (r2 === road) continue
+          const hw = r2.width / 2 + 1.4
+          for (let j = 1; j < r2.pts.length; j++) {
+            if (
+              distPointToSegmentXZ(
+                px,
+                pz,
+                r2.pts[j - 1][0],
+                r2.pts[j - 1][1],
+                r2.pts[j][0],
+                r2.pts[j][1],
+              ) < hw
+            ) {
+              hitsCrossRoad = true
+              break
+            }
+          }
+          if (hitsCrossRoad) break
+        }
+        if (hitsCrossRoad) continue
+
+        for (let k = 1; k < plazaDrivePts.length; k++) {
+          if (
+            distPointToSegmentXZ(
+              px,
+              pz,
+              plazaDrivePts[k - 1][0],
+              plazaDrivePts[k - 1][1],
+              plazaDrivePts[k][0],
+              plazaDrivePts[k][1],
+            ) <
+            PLAZA_DRIVEWAY_WIDTH_M / 2 + 1.4
+          ) {
+            hitsCrossRoad = true
+            break
+          }
+        }
+        if (hitsCrossRoad) continue
+
+        // Inward vector pointing FROM pole BACK TOWARD road center = (-rx, -rz)
+        const inwardX = -rx
+        const inwardZ = -rz
+        // Three.js rotation around Y maps local +X (1,0,0) -> (cos(rotY), 0, -sin(rotY))
+        // So setting rotY = Math.atan2(-inwardZ, inwardX) aligns local +X strictly with (inwardX, inwardZ)!
+        const rotY = Math.atan2(-inwardZ, inwardX)
+
+        out.push({ x: px, z: pz, rotY, inwardX, inwardZ })
+      }
+      accum = 54 - ((seg - accum) % 54)
+    }
+  }
+  return out
+}
+
+export interface CrosswalkPlacement {
+  readonly id: string
+  readonly x: number
+  readonly z: number
+  readonly coord: CoordTuple
+  readonly bearingDeg: number
+  readonly roadWidth: number
+}
+
+export interface RoadSignPlacement {
+  readonly id: string
+  readonly x: number
+  readonly z: number
+  readonly coord: CoordTuple
+  readonly approachBearingDeg: number
+  readonly kind: 'stop' | 'stop-all-way' | 'max40' | 'max60'
+}
+
+export interface TrafficSignalPlacement {
+  readonly id: string
+  readonly x: number
+  readonly z: number
+  readonly coord: CoordTuple
+  readonly approachBearingDeg: number
+  readonly roadWidth: number
+}
+
+export interface LaneArrowPlacement {
+  readonly id: string
+  readonly x: number
+  readonly z: number
+  readonly bearingDeg: number
+  readonly kind: 'straight' | 'right' | 'left'
+}
+
+export interface IntersectionPadPlacement {
+  readonly id: string
+  readonly x: number
+  readonly z: number
+  readonly radius: number
+}
+
+export interface RouteRoadFurniture {
+  readonly crosswalks: readonly CrosswalkPlacement[]
+  readonly signs: readonly RoadSignPlacement[]
+  readonly signals: readonly TrafficSignalPlacement[]
+  readonly arrows: readonly LaneArrowPlacement[]
+  readonly intersectionPads: readonly IntersectionPadPlacement[]
+}
+
+/**
+ * Compute EVERY crosswalk, STOP bar, STOP sign, MAXIMUM 40/60 sign, traffic signal mast,
+ * intersection asphalt pad, and painted turn arrow DIRECTLY from the exact Route A & Route B
+ * polylines — guaranteeing 0m misalignment and 0 signs/poles inside driving lanes!
+ */
+export function computeRouteRoadFurniture(): RouteRoadFurniture {
+  const routeA = G2_ROUTES[0]
+  const routeB = G2_ROUTES[1]
+  const idxA = buildRouteIndex(routeA.coordinates)
+  const idxB = buildRouteIndex(routeB.coordinates)
+
+  const crosswalks: CrosswalkPlacement[] = []
+  const signs: RoadSignPlacement[] = []
+  const signals: TrafficSignalPlacement[] = []
+  const arrows: LaneArrowPlacement[] = []
+  const intersectionPads: IntersectionPadPlacement[] = []
+
+  const addStopApproach = (
+    id: string,
+    idx: ReturnType<typeof buildRouteIndex>,
+    stopDistM: number,
+    roadWidth: number,
+    signKind: 'stop' | 'stop-all-way' | 'signal',
+    turnArrow?: 'left' | 'right',
+    laneOffsetM = 2.15,
+  ) => {
+    // Sample strictly on the approach straightaway right at the stop bar (stopDistM + 2.5m)
+    const barSample = sampleRouteAtDistance(idx, stopDistM + 2.5)
+    const [cx, cz] = lngLatToWorldXZ(barSample.position)
+    crosswalks.push({
+      id: `cw-${id}`,
+      x: cx,
+      z: cz,
+      coord: barSample.position,
+      bearingDeg: barSample.bearing,
+      roadWidth,
+    })
+
+    // Place STOP sign or far-side traffic signal strictly OUTSIDE BOTH roads on the right curb verge!
+    if (signKind === 'signal') {
+      // Far-right sidewalk corner STRAIGHT AHEAD across the intersection (clear of both incoming & right-turn exit roads!)
+      const aheadCoord = offsetLateral(barSample.position, (barSample.bearing + 270) % 360, 22)
+      const sigCoord = offsetLateral(aheadCoord, barSample.bearing, roadWidth / 2 + 2.2)
+      const [sx, sz] = lngLatToWorldXZ(sigCoord)
+      signals.push({
+        id: `sig-${id}`,
+        x: sx,
+        z: sz,
+        coord: sigCoord,
+        approachBearingDeg: barSample.bearing,
+        roadWidth,
+      })
+    } else {
+      const signCoord = offsetLateral(barSample.position, barSample.bearing, roadWidth / 2 + 1.35)
+      const [sx, sz] = lngLatToWorldXZ(signCoord)
+      signs.push({
+        id: `sign-${id}`,
+        x: sx,
+        z: sz,
+        coord: signCoord,
+        approachBearingDeg: barSample.bearing,
+        kind: signKind,
+      })
+    }
+
+    // Painted turn arrow directly centered in the approaching player's driving lane 15m before stop bar!
+    if (turnArrow && stopDistM > 20) {
+      const arrowSample = sampleRouteAtDistance(idx, stopDistM - 12)
+      const arrowCoord = offsetLateral(arrowSample.position, arrowSample.bearing, laneOffsetM)
+      const [ax, az] = lngLatToWorldXZ(arrowCoord)
+      arrows.push({
+        id: `arrow-${id}`,
+        x: ax,
+        z: az,
+        bearingDeg: arrowSample.bearing,
+        kind: turnArrow,
+      })
+    }
+
+    // Clean asphalt intersection pad centered at corner vertex (stopDistM + 13m) so lines don't criss-cross
+    const cornerSample = sampleRouteAtDistance(idx, Math.min(idx.totalLengthM - 1, stopDistM + 13))
+    const [ix, iz] = lngLatToWorldXZ(cornerSample.position)
+    intersectionPads.push({
+      id: `pad-${id}`,
+      x: ix,
+      z: iz,
+      radius: roadWidth * 0.62,
+    })
+  }
+
+  // 1. All Route A stop bars, crosswalks, signs & signals (aligned strictly to stop checkpoints!)
+  addStopApproach('plaza-exit', idxA, 74, 10.4, 'stop', 'left', 1.35)
+  addStopApproach('rylander-tideswell', idxA, 247, 8.6, 'stop-all-way', 'right', 2.15)
+  addStopApproach('durness-durnford', idxA, 934, 8.6, 'stop', 'left', 2.15)
+  addStopApproach('durnford-sheppard', idxA, 1010, 8.6, 'stop', 'right', 2.15)
+  addStopApproach('sheppard-kingston', idxA, 1416, 14.4, 'signal', 'right', 5.35)
+
+  // Kingston -> Rylander right-turn traffic signal (far-right outside 14.4m Kingston curb!)
+  const kingRylApproach = sampleRouteAtDistance(idxA, 1714)
+  const [krCwX, krCwZ] = lngLatToWorldXZ(kingRylApproach.position)
+  crosswalks.push({
+    id: 'cw-kingston-rylander',
+    x: krCwX,
+    z: krCwZ,
+    coord: kingRylApproach.position,
+    bearingDeg: kingRylApproach.bearing,
+    roadWidth: 14.4,
+  })
+  // Far-right corner STRAIGHT AHEAD across Rylander Blvd (clear of both Kingston Rd and Rylander Blvd!)
+  const krAhead = offsetLateral(kingRylApproach.position, (kingRylApproach.bearing + 270) % 360, 26)
+  const krSigCoord = offsetLateral(krAhead, kingRylApproach.bearing, 14.4 / 2 + 2.2)
+  const [krSx, krSz] = lngLatToWorldXZ(krSigCoord)
+  signals.push({
+    id: 'sig-kingston-rylander',
+    x: krSx,
+    z: krSz,
+    coord: krSigCoord,
+    approachBearingDeg: kingRylApproach.bearing,
+    roadWidth: 14.4,
+  })
+  const krArrowSample = sampleRouteAtDistance(idxA, 1698)
+  const [krAx, krAz] = lngLatToWorldXZ(
+    offsetLateral(krArrowSample.position, krArrowSample.bearing, 5.35),
+  )
+  arrows.push({
+    id: 'arrow-kingston-rylander',
+    x: krAx,
+    z: krAz,
+    bearingDeg: krArrowSample.bearing,
+    kind: 'right',
+  })
+  const krCorner = lngLatToWorldXZ(sampleRouteAtDistance(idxA, 1732).position)
+  intersectionPads.push({
+    id: 'pad-kingston-rylander',
+    x: krCorner[0],
+    z: krCorner[1],
+    radius: 9.2,
+  })
+
+  // Tideswell -> Durness clean intersection pad
+  const tidDurCorner = lngLatToWorldXZ(sampleRouteAtDistance(idxA, 525.5).position)
+  intersectionPads.push({
+    id: 'pad-tideswell-durness',
+    x: tidDurCorner[0],
+    z: tidDurCorner[1],
+    radius: 5.6,
+  })
+
+  // 2. Route B unique stop: Vandorf St x Sheppard Ave E!
+  addStopApproach('vandorf-sheppard', idxB, 964, 8.6, 'stop', 'right', 2.15)
+
+  // 3. Regulatory MAXIMUM 40 / MAXIMUM 60 speed limit signs strictly on the RIGHT curb verge!
+  const addSpeedSign = (
+    id: string,
+    idx: ReturnType<typeof buildRouteIndex>,
+    distM: number,
+    roadWidth: number,
+    kind: 'max40' | 'max60',
+  ) => {
+    const s = sampleRouteAtDistance(idx, distM)
+    const coord = offsetLateral(s.position, s.bearing, roadWidth / 2 + 1.4)
+    const [x, z] = lngLatToWorldXZ(coord)
+    signs.push({ id, x, z, coord, approachBearingDeg: s.bearing, kind })
+  }
+
+  addSpeedSign('max40-rylander-west', idxA, 130, 8.6, 'max40')
+  addSpeedSign('max40-tideswell-north', idxA, 330, 8.6, 'max40')
+  addSpeedSign('max40-durness-east', idxA, 595, 8.6, 'max40')
+  addSpeedSign('max60-sheppard-east', idxA, 1110, 14.4, 'max60')
+  addSpeedSign('max60-kingston-sw', idxA, 1545, 14.4, 'max60')
+  addSpeedSign('max40-rylander-return', idxA, 1840, 8.6, 'max40')
+
+  // Straight lane arrow mid-Sheppard Ave E right curb lane
+  const shepStraight = sampleRouteAtDistance(idxA, 1185)
+  const [ssx, ssz] = lngLatToWorldXZ(
+    offsetLateral(shepStraight.position, shepStraight.bearing, 5.35),
+  )
+  arrows.push({
+    id: 'arrow-sheppard-straight',
+    x: ssx,
+    z: ssz,
+    bearingDeg: shepStraight.bearing,
+    kind: 'straight',
+  })
+
+  return { crosswalks, signs, signals, arrows, intersectionPads }
+}
