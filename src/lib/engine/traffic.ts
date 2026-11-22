@@ -58,10 +58,15 @@ export function offsetLateral(
   return [coord[0] + dLon, coord[1] + dLat]
 }
 
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(0.001, edge1 - edge0)))
+  return t * t * (3 - 2 * t)
+}
+
 /**
  * Compute realistic Ontario right-hand lateral lane offset (in meters right of road centerline)
- * plus front-wheel steering angle so the 3D car physically hugs the right lane, pulls over to
- * the curb for parallel/uphill parking, and shifts smoothly across lanes on Sheppard Ave E!
+ * plus front-wheel steering angle so the 3D car stays squarely centered in its driving lane,
+ * smoothly passes curb-parked vehicles with safe clearance, and never climbs the sidewalk!
  */
 export function computePlayerKinematics(
   scene: LaneSceneKind,
@@ -70,42 +75,68 @@ export function computePlayerKinematics(
   bearingNow: number,
   bearingAhead: number,
   isDwelling: boolean,
+  speedLimitKmh = 40,
 ): {
   readonly lateralOffsetM: number
   readonly wheelSteerDeg: number
 } {
-  // Base Ontario right-lane offset (meters right of road centerline)
-  let lateralOffsetM = 1.9
+  // Base Ontario right-lane center on 8.6m 2-lane street (half-width 4.3m -> lane center 2.15m)
+  let lateralOffsetM = 2.15
 
   switch (scene) {
     case 'plaza-exit':
     case 'plaza-park':
-      lateralOffsetM = 1.2
+      lateralOffsetM = 1.35
       break
     case 'arterial-right-lane':
-      // 4-lane Kingston Rd / Sheppard Ave E: dead-center of rightmost curb driving lane
-      lateralOffsetM = 4.85
+      // 4-lane 14.4m Kingston Rd / Sheppard Ave E: dead-center of rightmost curb lane (3.6m..7.2m -> 5.35m)
+      lateralOffsetM = 5.35
       break
     case 'arterial-lane-change': {
-      // Smooth realistic S-curve: right lane (4.85m) -> left passing lane (2.1m) -> return right (4.85m)
+      // Smooth realistic S-curve: right curb lane (5.35m) -> left passing lane (1.95m) -> return right (5.35m)
       const phase = Math.max(0, Math.min(1, distSinceCheckpoint / 160))
       const shiftLeft = Math.sin(phase * Math.PI)
-      lateralOffsetM = 4.85 - shiftLeft * 2.75
+      lateralOffsetM = 5.35 - shiftLeft * 3.4
       break
     }
-    case 'parallel-park':
+    case 'stop-right-turn': {
+      // Turning right onto a 60 km/h 4-lane arterial enters the RIGHTMOST curb lane (5.35m), never the left lane!
+      lateralOffsetM = speedLimitKmh >= 60 ? 5.35 : 2.15
+      break
+    }
+    case 'parallel-park': {
+      if (isDwelling) {
+        // Pull neatly within 30cm of the 4.3m curb without climbing the concrete sidewalk (car half-width 0.95m)
+        lateralOffsetM = 2.78
+      } else {
+        // Pull cleanly around the curb-parked target vehicle (+9m ahead at 3.35m) with >=2.3m center clearance!
+        const bypass =
+          distSinceCheckpoint > 0 && distSinceCheckpoint < 22
+            ? Math.sin((distSinceCheckpoint / 22) * Math.PI)
+            : 0
+        lateralOffsetM = 2.15 - bypass * 1.15
+      }
+      break
+    }
     case 'uphill-park': {
-      // Pull neatly to the curb (~3.1m right of centerline) during the maneuver dwell
-      const pullFactor = isDwelling ? 1 : Math.max(0, 1 - distSinceCheckpoint / 45)
-      lateralOffsetM = 1.9 + pullFactor * 1.25
+      if (isDwelling) {
+        lateralOffsetM = 2.78
+      } else {
+        // Safely pass the curb-parked neighbor vehicle (+26m ahead at 3.35m) with >=2.3m center clearance!
+        const bypass =
+          distSinceCheckpoint > 14 && distSinceCheckpoint < 38
+            ? Math.sin(((distSinceCheckpoint - 14) / 24) * Math.PI)
+            : 0
+        lateralOffsetM = 2.15 - bypass * 1.15
+      }
       break
     }
     case 'left-turn-yield':
-      // Position close to yellow centerline while yielding for left turn
-      lateralOffsetM = 1.35
+      // Position close to yellow centerline while yielding for left turn into 91 Rylander Plaza
+      lateralOffsetM = 1.55
       break
     default:
-      lateralOffsetM = 1.95
+      lateralOffsetM = 2.15
   }
 
   // Compute front-wheel steering angle (degrees)
@@ -123,9 +154,9 @@ export function computePlayerKinematics(
     wheelSteerDeg = Math.max(-32, Math.min(32, delta * 1.15))
   }
 
-  // Slight natural curb hug right before right-turn corners
-  if (distanceToNextM < 25 && scene === 'stop-right-turn') {
-    lateralOffsetM += 0.35
+  // Subtle natural curb alignment just before right-turn corners on 2-lane streets
+  if (distanceToNextM < 18 && scene === 'stop-right-turn' && speedLimitKmh < 60) {
+    lateralOffsetM += 0.15 * smoothstep(18, 0, distanceToNextM)
   }
 
   return { lateralOffsetM, wheelSteerDeg }
@@ -339,7 +370,7 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
       const specs = buildRouteTrafficSpecs(route, index.totalLengthM)
       const traffic: TrafficActor[] = []
 
-      // 1. Add real parked reference cars (Parallel park target on Tideswell + Durness residential car)
+      // 1. Add real parked reference cars flush to the 4.3m curb (3.35m center)
       const parallelCp = route.checkpoints.find((c) => c.kind === 'parallel-park')
       if (parallelCp) {
         const refSample = sampleRouteAtDistance(
@@ -350,7 +381,7 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
           id: 'parked-parallel-target',
           kind: 'sedan',
           colorHex: 0x475569,
-          position: offsetLateral(refSample.position, refSample.bearing, 3.3),
+          position: offsetLateral(refSample.position, refSample.bearing, 3.35),
           bearing: refSample.bearing,
           speedKmh: 0,
           isBraking: false,
@@ -368,7 +399,7 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
           id: 'parked-hill-neighbor',
           kind: 'suv',
           colorHex: 0x1e293b,
-          position: offsetLateral(refSample.position, refSample.bearing, 3.3),
+          position: offsetLateral(refSample.position, refSample.bearing, 3.35),
           bearing: refSample.bearing,
           speedKmh: 0,
           isBraking: false,
@@ -409,7 +440,9 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
           isParked: false,
         })
 
-        if (spec.kind === 'ttc-bus' && Math.abs(dist - playerDistM) < 75) {
+        // Only alert about TTC bus when it is genuinely AHEAD of the player (never behind!)
+        const aheadGapM = dist - playerDistM
+        if (spec.kind === 'ttc-bus' && aheadGapM > 0 && aheadGapM < 75) {
           nearbyAlert = isBusStop
             ? 'TTC Bus Stopped Ahead · Leave 3s Space'
             : 'TTC Bus in Right Lane · Maintain Safe Buffer'

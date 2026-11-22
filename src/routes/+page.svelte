@@ -221,9 +221,8 @@
   }
 
   function togglePlay() {
-    if (simState.completed) {
-      restart()
-      simState = { ...simState, isPlaying: true }
+    if (simState.completed || frame.progress >= 0.995) {
+      restart(true)
       return
     }
     simState = { ...simState, isPlaying: !simState.isPlaying }
@@ -237,13 +236,15 @@
     }
   }
 
-  function restart() {
-    simState = runApp(
+  function restart(autoPlay = false) {
+    const keepSpeed = simState.speedMultiplier
+    const fresh = runApp(
       Effect.gen(function* () {
         const engine = yield* SimulationEngine
         return yield* engine.createInitialState(route, simState.answeredQuizzes)
       }),
     )
+    simState = { ...fresh, speedMultiplier: keepSpeed, isPlaying: autoPlay }
     cameraLocked = true
     lastSpokenCpId = ''
   }
