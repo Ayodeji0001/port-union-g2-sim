@@ -17,6 +17,7 @@
   import {
     computeReadinessScore,
     offsetPathIntoRightLane,
+    selectBannerCheckpoint,
     type SimFrame,
     type SimMachineState,
     SimulationEngine,
@@ -345,7 +346,7 @@
       {playerVehicle}
     />
     <!-- Sleek GTA Corner Live Aerial GPS Minimap -->
-    <GtaMinimap {frame} onExpandToFullMap={() => (viewSurface = 'map')} />
+    <GtaMinimap {frame} {mapTheme} onExpandToFullMap={() => (viewSurface = 'map')} />
   {/if}
 
   <!-- Top CarPlay Emerald Navigation Banner + Attached Live Lane Arrows -->
@@ -416,7 +417,7 @@
 
   {#if roadViewExpanded}
     <RoadMarkingsView
-      checkpoint={frame.activeCheckpoint}
+      checkpoint={selectBannerCheckpoint(frame)}
       {frame}
       {mapTheme}
       expanded={true}

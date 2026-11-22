@@ -12,7 +12,7 @@
   } from 'lucide-svelte'
   import type { LaneSceneKind, ManeuverKind } from '$lib/domain/schema'
   import { formatDistance } from '$lib/engine/geo'
-  import type { SimFrame } from '$lib/engine/simulation'
+  import { selectBannerCheckpoint, type SimFrame } from '$lib/engine/simulation'
 
   interface Props {
     frame: SimFrame
@@ -21,13 +21,7 @@
 
   let { frame, onOpenRoadView }: Props = $props()
 
-  const bannerCp = $derived(
-    frame.isDwelling
-      ? frame.activeCheckpoint
-      : frame.nextCheckpoint && frame.distanceToNextM < 130
-        ? frame.nextCheckpoint
-        : frame.activeCheckpoint,
-  )
+  const bannerCp = $derived(selectBannerCheckpoint(frame))
 
   const showCountdown = $derived(
     !frame.isDwelling && frame.nextCheckpoint !== null && bannerCp.id === frame.nextCheckpoint.id,
@@ -105,8 +99,8 @@
   }
 
   const ActiveIcon = $derived(iconFor(bannerCp.kind))
-  const laneArrows = $derived(laneArrowsFor(frame.activeCheckpoint.laneScene))
-  const laneHint = $derived(laneArrows.find((a) => a.label)?.label ?? frame.activeCheckpoint.laneGuidance)
+  const laneArrows = $derived(laneArrowsFor(bannerCp.laneScene))
+  const laneHint = $derived(laneArrows.find((a) => a.label)?.label ?? bannerCp.laneGuidance)
 </script>
 
 <!-- Pure Google/Apple Maps Floating Turn Banner + Attached Compact Lane Guidance Capsule -->

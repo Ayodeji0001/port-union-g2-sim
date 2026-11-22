@@ -27,10 +27,19 @@ test.describe('Port Union G2 Simulator E2E (Desktop & Mobile)', () => {
     )
     expect(hasOverflow).toBe(false)
 
+    // Clean 3D HUD control rail: Day/Night lighting toggle visible, redundant 3D map-compass button hidden!
+    await expect(page.getByTestId('lighting-toggle-btn')).toContainText('DAY')
+    await expect(page.getByTestId('camera-mode-btn')).toBeHidden()
+    await page.getByTestId('lighting-toggle-btn').click()
+    await expect(page.getByTestId('lighting-toggle-btn')).toContainText('NITE')
+    await page.getByTestId('lighting-toggle-btn').click()
+    await expect(page.getByTestId('lighting-toggle-btn')).toContainText('DAY')
+
     // Jump straight to Sheppard Ave E (4-lane arterial with double yellow, dashed white, TTC bus & cyclist)
     await page.getByTestId('drawer-toggle-btn').click()
     await page.getByTestId('checkpoint-item-r1-sheppard-lane').click()
     await expect(page.getByTestId('nav-banner')).toContainText('Sheppard')
+    await expect(page.getByTestId('road-markings-pip')).toContainText('Return Right')
     await expect(page.getByTestId('speed-limit-sign')).toContainText('60')
     // Regression: paused checkpoint jump must report 0 km/h
     await expect(page.getByTestId('live-speed')).toHaveText('0')

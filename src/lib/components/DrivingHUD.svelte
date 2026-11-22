@@ -185,95 +185,115 @@
     </button>
   {/if}
 
-  <!-- Map Layer Popover (8cm Real Markings Aerial / 3D Vector Map / Night) -->
-  <div class="pointer-events-auto relative">
+  <!-- In 3D/POV mode: clean single-tap Day / Night lighting toggle; in MAP mode: full Map Style Popover + Camera Mode -->
+  {#if viewSurface !== 'map'}
     <button
       type="button"
-      data-testid="map-layers-btn"
-      onclick={() => (layerMenuOpen = !layerMenuOpen)}
-      aria-label="Switch map style"
-      title="Map Style (8cm Real Aerial / 3D Map / Night)"
-      class={`w-11 h-11 rounded-2xl flex flex-col items-center justify-center transition cursor-pointer ${pillGlass}`}
+      data-testid="lighting-toggle-btn"
+      onclick={() => onChangeTheme(mapTheme === 'night' ? 'satellite' : 'night')}
+      aria-label={mapTheme === 'night' ? 'Switch to Daylight' : 'Switch to Night Cockpit'}
+      title={mapTheme === 'night' ? 'Lighting: Night Cockpit (Tap for Day)' : 'Lighting: Daylight (Tap for Night)'}
+      class={`pointer-events-auto w-11 h-11 rounded-2xl flex flex-col items-center justify-center transition cursor-pointer ${pillGlass}`}
     >
-      {#if mapTheme === 'satellite'}
-        <Satellite class="w-4 h-4 text-amber-400" />
-        <span class="text-[8px] font-extrabold leading-none mt-0.5 text-amber-300 tracking-tight">8cm</span>
-      {:else if mapTheme === 'night'}
+      {#if mapTheme === 'night'}
         <Moon class="w-4 h-4 text-blue-300" />
         <span class="text-[8px] font-extrabold leading-none mt-0.5 text-blue-200 tracking-tight">NITE</span>
       {:else}
-        <Layers class="w-4 h-4 text-slate-800" />
-        <span class="text-[8px] font-extrabold leading-none mt-0.5 text-slate-600 tracking-tight">MAP</span>
+        <Sun class="w-4 h-4 text-amber-400" />
+        <span class="text-[8px] font-extrabold leading-none mt-0.5 text-amber-300 tracking-tight">DAY</span>
       {/if}
     </button>
-
-    {#if layerMenuOpen}
-      <div
-        data-testid="map-layers-menu"
-        class={`absolute right-13 top-0 p-1.5 rounded-2xl flex flex-col gap-1 min-w-[156px] ${
-          isDarkMap
-            ? 'glass-dark text-white border border-white/15'
-            : 'glass-light text-slate-900 border border-white/80'
-        }`}
+  {:else}
+    <!-- Map Layer Popover (8cm Real Markings Aerial / 3D Vector Map / Night) -->
+    <div class="pointer-events-auto relative">
+      <button
+        type="button"
+        data-testid="map-layers-btn"
+        onclick={() => (layerMenuOpen = !layerMenuOpen)}
+        aria-label="Switch map style"
+        title="Map Style (8cm Real Aerial / 3D Map / Night)"
+        class={`w-11 h-11 rounded-2xl flex flex-col items-center justify-center transition cursor-pointer ${pillGlass}`}
       >
-        <button
-          type="button"
-          data-testid="theme-satellite"
-          onclick={() => {
-            onChangeTheme('satellite')
-            layerMenuOpen = false
-          }}
-          class={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-            mapTheme === 'satellite' ? 'bg-amber-400 text-slate-950' : 'hover:bg-slate-500/15'
-          }`}
-        >
-          <Satellite class="w-3.5 h-3.5" />
-          <span>Real Aerial (8cm)</span>
-        </button>
-        <button
-          type="button"
-          data-testid="theme-day"
-          onclick={() => {
-            onChangeTheme('day')
-            layerMenuOpen = false
-          }}
-          class={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-            mapTheme === 'day' ? 'bg-blue-600 text-white' : 'hover:bg-slate-500/15'
-          }`}
-        >
-          <Sun class="w-3.5 h-3.5" />
-          <span>3D Vector Map</span>
-        </button>
-        <button
-          type="button"
-          data-testid="theme-night"
-          onclick={() => {
-            onChangeTheme('night')
-            layerMenuOpen = false
-          }}
-          class={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-            mapTheme === 'night' ? 'bg-slate-800 text-white ring-1 ring-white/20' : 'hover:bg-slate-500/15'
-          }`}
-        >
-          <Moon class="w-3.5 h-3.5" />
-          <span>Night Cockpit</span>
-        </button>
-      </div>
-    {/if}
-  </div>
+        {#if mapTheme === 'satellite'}
+          <Satellite class="w-4 h-4 text-amber-400" />
+          <span class="text-[8px] font-extrabold leading-none mt-0.5 text-amber-300 tracking-tight">8cm</span>
+        {:else if mapTheme === 'night'}
+          <Moon class="w-4 h-4 text-blue-300" />
+          <span class="text-[8px] font-extrabold leading-none mt-0.5 text-blue-200 tracking-tight">NITE</span>
+        {:else}
+          <Layers class="w-4 h-4 text-slate-800" />
+          <span class="text-[8px] font-extrabold leading-none mt-0.5 text-slate-600 tracking-tight">MAP</span>
+        {/if}
+      </button>
 
-  <button
-    type="button"
-    data-testid="camera-mode-btn"
-    onclick={onCycleCamera}
-    title={`Camera: ${cameraMode === '3d-nav' ? '3D Chase' : cameraMode === '2d-follow' ? '2D Follow' : 'Overview'}`}
-    class={`pointer-events-auto w-11 h-11 rounded-2xl flex flex-col items-center justify-center transition cursor-pointer ${pillGlass}`}
-  >
-    <Compass class="w-4 h-4 text-blue-400" />
-    <span class="text-[8px] font-extrabold leading-none mt-0.5 uppercase tracking-tight">
-      {cameraMode === '3d-nav' ? '3D' : cameraMode === '2d-follow' ? '2D' : 'ALL'}
-    </span>
-  </button>
+      {#if layerMenuOpen}
+        <div
+          data-testid="map-layers-menu"
+          class={`absolute right-13 top-0 p-1.5 rounded-2xl flex flex-col gap-1 min-w-[156px] ${
+            isDarkMap
+              ? 'glass-dark text-white border border-white/15'
+              : 'glass-light text-slate-900 border border-white/80'
+          }`}
+        >
+          <button
+            type="button"
+            data-testid="theme-satellite"
+            onclick={() => {
+              onChangeTheme('satellite')
+              layerMenuOpen = false
+            }}
+            class={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+              mapTheme === 'satellite' ? 'bg-amber-400 text-slate-950' : 'hover:bg-slate-500/15'
+            }`}
+          >
+            <Satellite class="w-3.5 h-3.5" />
+            <span>Real Aerial (8cm)</span>
+          </button>
+          <button
+            type="button"
+            data-testid="theme-day"
+            onclick={() => {
+              onChangeTheme('day')
+              layerMenuOpen = false
+            }}
+            class={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+              mapTheme === 'day' ? 'bg-blue-600 text-white' : 'hover:bg-slate-500/15'
+            }`}
+          >
+            <Sun class="w-3.5 h-3.5" />
+            <span>3D Vector Map</span>
+          </button>
+          <button
+            type="button"
+            data-testid="theme-night"
+            onclick={() => {
+              onChangeTheme('night')
+              layerMenuOpen = false
+            }}
+            class={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+              mapTheme === 'night' ? 'bg-slate-800 text-white ring-1 ring-white/20' : 'hover:bg-slate-500/15'
+            }`}
+          >
+            <Moon class="w-3.5 h-3.5" />
+            <span>Night Cockpit</span>
+          </button>
+        </div>
+      {/if}
+    </div>
+
+    <button
+      type="button"
+      data-testid="camera-mode-btn"
+      onclick={onCycleCamera}
+      title={`Camera: ${cameraMode === '3d-nav' ? '3D Chase' : cameraMode === '2d-follow' ? '2D Follow' : 'Overview'}`}
+      class={`pointer-events-auto w-11 h-11 rounded-2xl flex flex-col items-center justify-center transition cursor-pointer ${pillGlass}`}
+    >
+      <Compass class="w-4 h-4 text-blue-400" />
+      <span class="text-[8px] font-extrabold leading-none mt-0.5 uppercase tracking-tight">
+        {cameraMode === '3d-nav' ? '3D' : cameraMode === '2d-follow' ? '2D' : 'ALL'}
+      </span>
+    </button>
+  {/if}
 
   <button
     type="button"

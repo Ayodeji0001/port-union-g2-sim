@@ -509,6 +509,12 @@ export const SimulationEngineLive = Layer.succeed(SimulationEngine, {
   computeFrame: (route, index, state) => Effect.sync(() => computeFrameSync(route, index, state)),
 })
 
+export function selectBannerCheckpoint(frame: SimFrame): RouteCheckpoint {
+  if (frame.isDwelling) return frame.activeCheckpoint
+  if (frame.nextCheckpoint && frame.distanceToNextM < 130) return frame.nextCheckpoint
+  return frame.activeCheckpoint
+}
+
 export function computeReadinessScore(
   route: G2Route,
   answeredQuizzes: Readonly<Record<string, QuizAnswerRecord>>,
