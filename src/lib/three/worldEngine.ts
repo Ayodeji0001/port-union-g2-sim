@@ -433,7 +433,7 @@ export function createPortUnionWorldEngine(
   let teslaLoading = false
 
   function ensureNightEnvLoaded() {
-    if (assets.nightEnv || nightEnvLoading) return
+    if (isSoftwareWebGL || assets.nightEnv || nightEnvLoading) return
     nightEnvLoading = true
     hdrLoader.load('/assets/hdri/moonless_golf.hdr', (hdr) => {
       hdr.mapping = THREE.EquirectangularReflectionMapping

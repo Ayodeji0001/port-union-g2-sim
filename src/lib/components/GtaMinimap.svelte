@@ -2,20 +2,23 @@
   import { Maximize2 } from 'lucide-svelte'
   import maplibregl from 'maplibre-gl'
   import { onDestroy, onMount } from 'svelte'
+  import type { MapTheme } from '$lib/domain/schema'
   import type { SimFrame } from '$lib/engine/simulation'
 
   interface Props {
     frame: SimFrame
+    mapTheme?: MapTheme
     onExpandToFullMap: () => void
   }
 
-  let { frame, onExpandToFullMap }: Props = $props()
+  let { frame, mapTheme = 'satellite', onExpandToFullMap }: Props = $props()
 
   let container: HTMLDivElement | undefined = $state()
   let miniMap: maplibregl.Map | null = null
   let ready = $state(false)
   let lastSyncMs = 0
   let lastGeoDistM = -999
+  const isNight = $derived(mapTheme === 'night')
 
   function toPositions(coords: readonly (readonly [number, number])[]): [number, number][] {
     return coords.map(([lon, lat]) => [lon, lat])
@@ -83,9 +86,11 @@
     const f = frame
     if (!miniMap || !ready) return
     const now = performance.now()
-    if (now - lastSyncMs < 250) return
+    const jumped = Math.abs(f.distanceM - lastGeoDistM) >= 16 || (f.distanceM === 0 && lastGeoDistM !== 0)
+    // Bypass 250ms throttle immediately on checkpoint jumps, route switches, or resets!
+    if (!jumped && now - lastSyncMs < 250) return
     lastSyncMs = now
-    if (Math.abs(f.distanceM - lastGeoDistM) >= 16) {
+    if (jumped) {
       lastGeoDistM = f.distanceM
       const src = miniMap.getSource('mini-route') as maplibregl.GeoJSONSource | undefined
       if (src) {
@@ -113,11 +118,22 @@
 <button
   type="button"
   data-testid="gta-minimap"
+  data-night={isNight ? 'true' : 'false'}
   onclick={onExpandToFullMap}
   title="Tap to switch to Full-Screen 8cm Aerial Map"
-  class="hidden sm:block fixed left-4 top-28 z-25 w-44 h-28 rounded-2xl overflow-hidden border-2 border-white/30 shadow-[0_14px_34px_-6px_rgba(0,0,0,0.65)] bg-slate-900 cursor-pointer group hover:border-sky-400/80 transition"
+  class={`hidden sm:block fixed left-4 top-28 z-25 w-44 h-28 rounded-2xl overflow-hidden border-2 shadow-[0_14px_34px_-6px_rgba(0,0,0,0.65)] bg-slate-950 cursor-pointer group hover:border-sky-400/80 transition ${
+    isNight ? 'border-indigo-400/35' : 'border-white/30'
+  }`}
 >
-  <div bind:this={container} class="w-full h-full pointer-events-none"></div>
+  <div
+    bind:this={container}
+    class={`w-full h-full pointer-events-none transition duration-300 ${
+      isNight ? 'brightness-[0.58] contrast-125 saturate-[0.65]' : ''
+    }`}
+  ></div>
+  {#if isNight}
+    <div class="pointer-events-none absolute inset-0 bg-indigo-950/30"></div>
+  {/if}
   <!-- Fixed Center Player Heading Chevron -->
   <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
     <svg viewBox="0 0 24 24" class="w-5 h-5 drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">

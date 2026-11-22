@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest'
 import { decodeRoutesEffect, G2_ROUTES } from '../data/routes'
 import { makeProgressStoreMemoryLive, ProgressStore } from '../services/progressStore'
 import { buildRouteIndex, formatDistance, haversineM, lerpAngle } from './geo'
-import { computeReadinessScore, SimulationEngine, SimulationEngineLive } from './simulation'
+import {
+  computeReadinessScore,
+  SimulationEngine,
+  SimulationEngineLive,
+  selectBannerCheckpoint,
+} from './simulation'
 import { computePlayerKinematics, TrafficWorld, TrafficWorldLive } from './traffic'
 
 describe('Port Union G2 Route Schema & Data Integrity', () => {
@@ -289,5 +294,40 @@ describe('Effect-TS SimulationEngine', () => {
     )
     expect(aheadAlert).toContain('TTC Bus')
     expect(behindAlert).toBeNull()
+  })
+
+  it('synchronizes banner checkpoint & lane-guidance scene with upcoming maneuver (<130m) and locks during dwell', () => {
+    const program = Effect.gen(function* () {
+      const engine = yield* SimulationEngine
+      const base = yield* engine.createInitialState(routeA)
+
+      // Approaching Rylander x Tideswell STOP (247m) from 180m (67m ahead -> banner & lane scene MUST preview Tideswell STOP!)
+      const approachingState = yield* engine.seekDistance(routeA, indexA, base, 180)
+      const approachingFrame = yield* engine.computeFrame(routeA, indexA, {
+        ...approachingState,
+        isPlaying: true,
+      })
+
+      // Dwelling at Rylander x Tideswell STOP (247m) -> MUST stay locked on active STOP checkpoint!
+      const dwellState = yield* engine.jumpToCheckpoint(routeA, base, 'r1-tideswell-right')
+      const dwellFrame = yield* engine.computeFrame(routeA, indexA, {
+        ...dwellState,
+        isPlaying: true,
+        isDwelling: true,
+        dwellRemainingSec: 3,
+      })
+
+      return {
+        approachingBanner: selectBannerCheckpoint(approachingFrame),
+        dwellBanner: selectBannerCheckpoint(dwellFrame),
+      }
+    })
+
+    const { approachingBanner, dwellBanner } = Effect.runSync(
+      program.pipe(Effect.provide(SimulationEngineLive)),
+    )
+    expect(approachingBanner.id).toBe('r1-tideswell-right')
+    expect(approachingBanner.laneScene).toBe('stop-right-turn')
+    expect(dwellBanner.id).toBe('r1-tideswell-right')
   })
 })

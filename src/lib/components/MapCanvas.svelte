@@ -40,6 +40,7 @@
   let smoothedBearing = 0
   let currentThemeApplied: MapTheme | null = null
   let lastCameraUpdate = 0
+  let lastCameraDistM = -999
 
   const PORT_UNION_LABELS_GEOJSON: GeoJSON.FeatureCollection<GeoJSON.Point> = {
     type: 'FeatureCollection',
@@ -381,6 +382,8 @@
     m.on('style.load', () => {
       if (mapReady) {
         setupRouteAnd3DLayers(m)
+        threeController?.update(frame, world, mapTheme, smoothedBearing)
+        m.triggerRepaint()
       }
     })
 
@@ -462,18 +465,31 @@
     map.triggerRepaint()
 
     const now = performance.now()
-    if (locked && mode !== 'overview' && now - lastCameraUpdate > 45) {
+    const jumped = Math.abs(f.distanceM - lastCameraDistM) >= 16
+    if (locked && mode !== 'overview' && (jumped || now - lastCameraUpdate > 45)) {
       lastCameraUpdate = now
+      lastCameraDistM = f.distanceM
       const targetZoom = theme === 'satellite' ? 18.7 : mode === '3d-nav' ? 18.4 : 17.4
-      map.easeTo({
-        center: [f.position[0], f.position[1]],
-        bearing: mode === '3d-nav' ? smoothedBearing : 0,
-        pitch: mode === '3d-nav' ? 62 : 0,
-        zoom: targetZoom,
-        padding: { top: 110, bottom: 30, left: 0, right: 0 },
-        duration: 160,
-        easing: (t) => t,
-      })
+      if (jumped) {
+        smoothedBearing = f.bearing
+        map.jumpTo({
+          center: [f.position[0], f.position[1]],
+          bearing: mode === '3d-nav' ? f.bearing : 0,
+          pitch: mode === '3d-nav' ? 62 : 0,
+          zoom: targetZoom,
+          padding: { top: 110, bottom: 30, left: 0, right: 0 },
+        })
+      } else {
+        map.easeTo({
+          center: [f.position[0], f.position[1]],
+          bearing: mode === '3d-nav' ? smoothedBearing : 0,
+          pitch: mode === '3d-nav' ? 62 : 0,
+          zoom: targetZoom,
+          padding: { top: 110, bottom: 30, left: 0, right: 0 },
+          duration: 160,
+          easing: (t) => t,
+        })
+      }
     }
   })
 
@@ -487,7 +503,9 @@
 <div
   bind:this={mapContainer}
   data-testid="map-canvas"
-  class="w-full h-full relative bg-slate-900"
+  class={`w-full h-full relative transition-colors duration-300 ${
+    mapTheme === 'day' ? 'bg-slate-200' : 'bg-slate-900'
+  }`}
 >
   <div
     class="pointer-events-none absolute inset-x-0 top-0 h-28 z-10 bg-gradient-to-b from-slate-950/32 via-slate-950/10 to-transparent"
