@@ -8,7 +8,8 @@ import type {
   TurnSignal,
 } from '../domain/schema'
 import { RouteNotFoundError } from '../domain/schema'
-import { type RouteIndex, sampleRouteAtDistance } from './geo'
+import { bearingDeg, type RouteIndex, sampleRouteAtDistance } from './geo'
+import { computePlayerKinematics, offsetLateral } from './traffic'
 
 export interface SimMachineState {
   readonly distanceM: number
@@ -28,7 +29,10 @@ export interface SimFrame {
   readonly totalDistanceM: number
   readonly progress: number
   readonly position: CoordTuple
+  readonly roadCenterPosition: CoordTuple
   readonly bearing: number
+  readonly wheelSteerDeg: number
+  readonly lateralOffsetM: number
   readonly speedKmh: number
   readonly speedLimitKmh: number
   readonly signal: TurnSignal
@@ -113,14 +117,74 @@ export function getCheckpointContext(
   return { active, next, distanceToNextM }
 }
 
+export function offsetPathIntoRightLane(
+  route: G2Route,
+  index: RouteIndex,
+  fromDistM: number,
+  toDistM: number,
+  stepM = 14,
+): CoordTuple[] {
+  const out: CoordTuple[] = []
+  const start = Math.max(0, Math.min(index.totalLengthM, fromDistM))
+  const end = Math.max(start, Math.min(index.totalLengthM, toDistM))
+  for (let d = start; d < end; d += stepM) {
+    const s = sampleRouteAtDistance(index, d)
+    const ctx = getCheckpointContext(route.checkpoints, d)
+    const { lateralOffsetM } = computePlayerKinematics(
+      ctx.active.laneScene,
+      Math.max(0, d - ctx.active.distanceM),
+      ctx.distanceToNextM,
+      s.bearing,
+      s.bearing,
+      false,
+    )
+    out.push(offsetLateral(s.position, s.bearing, lateralOffsetM))
+  }
+  const endSample = sampleRouteAtDistance(index, end)
+  const endCtx = getCheckpointContext(route.checkpoints, end)
+  const endKin = computePlayerKinematics(
+    endCtx.active.laneScene,
+    Math.max(0, end - endCtx.active.distanceM),
+    endCtx.distanceToNextM,
+    endSample.bearing,
+    endSample.bearing,
+    false,
+  )
+  out.push(offsetLateral(endSample.position, endSample.bearing, endKin.lateralOffsetM))
+  if (out.length === 1) {
+    const nextPt = sampleRouteAtDistance(index, Math.min(index.totalLengthM, end + 1)).position
+    const brg = bearingDeg(endSample.position, nextPt)
+    out.push(offsetLateral(nextPt, brg, endKin.lateralOffsetM))
+  }
+  return out
+}
+
 function computeFrameSync(route: G2Route, index: RouteIndex, state: SimMachineState): SimFrame {
-  const { position, bearing, completedCoords, remainingCoords } = sampleRouteAtDistance(
+  const { position: roadCenterPosition, bearing } = sampleRouteAtDistance(index, state.distanceM)
+  const aheadSample = sampleRouteAtDistance(
     index,
-    state.distanceM,
+    Math.min(index.totalLengthM, state.distanceM + 20),
   )
   const { active, next, distanceToNextM } = getCheckpointContext(route.checkpoints, state.distanceM)
 
   const distSinceActive = Math.max(0, state.distanceM - active.distanceM)
+  const { lateralOffsetM, wheelSteerDeg } = computePlayerKinematics(
+    active.laneScene,
+    distSinceActive,
+    distanceToNextM,
+    bearing,
+    aheadSample.bearing,
+    state.isDwelling,
+  )
+  const position = offsetLateral(roadCenterPosition, bearing, lateralOffsetM)
+  const completedCoords = offsetPathIntoRightLane(route, index, 0, state.distanceM, 18)
+  const remainingCoords = offsetPathIntoRightLane(
+    route,
+    index,
+    state.distanceM,
+    index.totalLengthM,
+    14,
+  )
   let targetSpeed = active.idealSpeedKmh
   let isBraking = false
   let signal: TurnSignal = 'none'
@@ -211,7 +275,10 @@ function computeFrameSync(route: G2Route, index: RouteIndex, state: SimMachineSt
     totalDistanceM: index.totalLengthM,
     progress: Math.min(1, state.distanceM / index.totalLengthM),
     position,
+    roadCenterPosition,
     bearing,
+    wheelSteerDeg,
+    lateralOffsetM,
     speedKmh: Math.max(0, Math.round(targetSpeed)),
     speedLimitKmh: active.speedLimitKmh,
     signal,

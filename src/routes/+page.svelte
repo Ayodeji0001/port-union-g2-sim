@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { Effect, Layer } from 'effect'
+  import { Effect, Layer, ManagedRuntime } from 'effect'
   import { onDestroy, onMount } from 'svelte'
-  import DrivingHUD from '$lib/components/DrivingHUD.svelte'
+  import DrivingHUD, { type ViewSurface } from '$lib/components/DrivingHUD.svelte'
+  import GtaMinimap from '$lib/components/GtaMinimap.svelte'
   import ManeuverModal from '$lib/components/ManeuverModal.svelte'
   import MapCanvas from '$lib/components/MapCanvas.svelte'
   import NavBanner from '$lib/components/NavBanner.svelte'
@@ -9,38 +10,48 @@
   import QuizCard from '$lib/components/QuizCard.svelte'
   import RoadMarkingsView from '$lib/components/RoadMarkingsView.svelte'
   import RouteDrawer from '$lib/components/RouteDrawer.svelte'
+  import WorldCanvas from '$lib/components/WorldCanvas.svelte'
   import { G2_ROUTES } from '$lib/data/routes'
   import type { CameraMode, ManeuverGuideId, MapTheme } from '$lib/domain/schema'
   import { buildRouteIndex } from '$lib/engine/geo'
   import {
     computeReadinessScore,
+    offsetPathIntoRightLane,
     type SimFrame,
     type SimMachineState,
     SimulationEngine,
     SimulationEngineLive,
   } from '$lib/engine/simulation'
+  import { TrafficWorld, TrafficWorldLive, type WorldSnapshot } from '$lib/engine/traffic'
   import {
     EMPTY_PROGRESS,
     ProgressStore,
     ProgressStoreBrowserLive,
   } from '$lib/services/progressStore'
   import { VoiceCoach, VoiceCoachBrowserLive } from '$lib/services/voiceCoach'
+  import type { PlayerVehicleId } from '$lib/three/worldEngine'
 
   const AppRuntimeLayer = Layer.mergeAll(
     SimulationEngineLive,
+    TrafficWorldLive,
     VoiceCoachBrowserLive,
     ProgressStoreBrowserLive,
   )
 
+  const AppRuntime = ManagedRuntime.make(AppRuntimeLayer)
+
   function runApp<A, E>(
-    eff: Effect.Effect<A, E, SimulationEngine | VoiceCoach | ProgressStore>,
+    eff: Effect.Effect<A, E, SimulationEngine | TrafficWorld | VoiceCoach | ProgressStore>,
   ): A {
-    return Effect.runSync(eff.pipe(Effect.provide(AppRuntimeLayer)))
+    return AppRuntime.runSync(eff)
   }
 
   let activeRouteId = $state(G2_ROUTES[0].id)
   const route = $derived(G2_ROUTES.find((r) => r.id === activeRouteId) ?? G2_ROUTES[0])
   const routeIndex = $derived(buildRouteIndex(route.coordinates))
+  const rightLaneRouteCoords = $derived(
+    offsetPathIntoRightLane(route, routeIndex, 0, routeIndex.totalLengthM, 10),
+  )
 
   const savedProgress = runApp(
     Effect.gen(function* () {
@@ -58,14 +69,18 @@
     ),
   )
 
+  let worldElapsedSec = $state(0)
+
+  // Default to Full-Screen GTA 3D Chase View built from scratch on real Port Union OSM + Poly Haven PBR!
+  let viewSurface: ViewSurface = $state('chase')
+  let playerVehicle: PlayerVehicleId = $state('coupe')
   let cameraMode: CameraMode = $state('3d-nav')
-  let mapTheme: MapTheme = $state('day')
+  let mapTheme: MapTheme = $state('satellite')
   let cameraLocked = $state(true)
   let quizMode = $state(false)
   let voiceEnabled = $state(false)
   let roadViewExpanded = $state(false)
   let activeManeuverId: ManeuverGuideId | null = $state(null)
-  // Keep drawer closed by default on BOTH desktop & mobile so the map commands 90%+ of the viewport!
   let drawerOpen = $state(false)
 
   const frame: SimFrame = $derived(
@@ -73,6 +88,15 @@
       Effect.gen(function* () {
         const engine = yield* SimulationEngine
         return yield* engine.computeFrame(route, routeIndex, simState)
+      }),
+    ),
+  )
+
+  const world: WorldSnapshot = $derived(
+    runApp(
+      Effect.gen(function* () {
+        const tw = yield* TrafficWorld
+        return yield* tw.computeWorld(route, routeIndex, worldElapsedSec, simState.distanceM)
       }),
     ),
   )
@@ -98,7 +122,13 @@
     )
   })
 
+  let lastSavedKey = ''
   $effect(() => {
+    const qCount = Object.keys(simState.answeredQuizzes).length
+    const vCount = simState.visitedCheckpoints.size
+    const saveKey = `${qCount}:${vCount}`
+    if (saveKey === lastSavedKey) return
+    lastSavedKey = saveKey
     const snapshot = {
       answeredQuizzes: { ...simState.answeredQuizzes },
       visitedCheckpoints: [...simState.visitedCheckpoints],
@@ -113,13 +143,24 @@
 
   let rafId = 0
   let lastTickMs = 0
+  let lastWorldPushMs = 0
 
   function tick(nowMs: number) {
     if (lastTickMs === 0) lastTickMs = nowMs
-    const dt = (nowMs - lastTickMs) / 1000
+    const dt = Math.min(0.25, (nowMs - lastTickMs) / 1000)
     lastTickMs = nowMs
 
-    if (simState.isPlaying && !simState.completed && simState.activeQuizCheckpointId === null) {
+    const isMoving =
+      simState.isPlaying && !simState.completed && simState.activeQuizCheckpointId === null
+
+    // When parked/idle, pace ambient traffic/pedestrians at ~15Hz so CPU/battery stay ultra-cool
+    if (isMoving || nowMs - lastWorldPushMs >= 66) {
+      const worldDt = isMoving ? dt : Math.min(0.15, (nowMs - lastWorldPushMs) / 1000)
+      lastWorldPushMs = nowMs
+      worldElapsedSec += worldDt * (simState.isPlaying ? Math.min(2, simState.speedMultiplier) : 0.75)
+    }
+
+    if (isMoving) {
       simState = runApp(
         Effect.gen(function* () {
           const engine = yield* SimulationEngine
@@ -142,6 +183,8 @@
       prevCheckpoint()
     } else if (ev.key.toLowerCase() === 'r') {
       roadViewExpanded = !roadViewExpanded
+    } else if (ev.key.toLowerCase() === 'v') {
+      viewSurface = viewSurface === 'chase' ? 'driver' : viewSurface === 'driver' ? 'map' : 'chase'
     }
   }
 
@@ -245,7 +288,16 @@
     simState = { ...simState, speedMultiplier: next }
   }
 
+  function cycleVehicle() {
+    const cars: PlayerVehicleId[] = ['coupe', 'tesla', 'hatchback']
+    playerVehicle = cars[(cars.indexOf(playerVehicle) + 1) % cars.length]
+  }
+
   function cycleCamera() {
+    if (viewSurface !== 'map') {
+      viewSurface = viewSurface === 'chase' ? 'driver' : 'chase'
+      return
+    }
     const modes: CameraMode[] = ['3d-nav', '2d-follow', 'overview']
     const next = modes[(modes.indexOf(cameraMode) + 1) % modes.length]
     cameraMode = next
@@ -266,35 +318,53 @@
   }
 </script>
 
-<main class="relative w-full h-[100dvh] overflow-hidden bg-slate-200">
-  <!-- Full-Bleed Cinematic 3D Map & Realistic Vehicle -->
-  <MapCanvas
-    {route}
-    {routeIndex}
-    {frame}
-    {cameraMode}
-    {mapTheme}
-    {cameraLocked}
-    onUserPan={() => (cameraLocked = false)}
-    onSelectCheckpoint={jumpToCheckpoint}
-  />
+<main class="relative w-full h-[100dvh] overflow-hidden bg-slate-950">
+  {#if viewSurface === 'map'}
+    <!-- Full-Screen Real 8cm Aerial / 3D Vector Map Mode -->
+    <MapCanvas
+      {route}
+      {routeIndex}
+      {frame}
+      {world}
+      {cameraMode}
+      {mapTheme}
+      {cameraLocked}
+      onUserPan={() => (cameraLocked = false)}
+      onSelectCheckpoint={jumpToCheckpoint}
+    />
+  {:else}
+    <!-- Full-Screen Pure Three.js GTA-Style 3D PBR Driving World (Real GLBs + Poly Haven HDRI + PBR Asphalt) -->
+    <WorldCanvas
+      {route}
+      {rightLaneRouteCoords}
+      {frame}
+      {world}
+      cameraStyle={viewSurface}
+      {mapTheme}
+      {playerVehicle}
+    />
+    <!-- Sleek GTA Corner Live Aerial GPS Minimap -->
+    <GtaMinimap {frame} onExpandToFullMap={() => (viewSurface = 'map')} />
+  {/if}
 
-  <!-- Top Apple/Google Maps Turn Banner + Attached Mini Lane Guidance Strip -->
-  <NavBanner
-    {frame}
-    onOpenRoadView={() => (roadViewExpanded = true)}
-  />
+  <!-- Top CarPlay Emerald Navigation Banner + Attached Live Lane Arrows -->
+  <NavBanner {frame} onOpenRoadView={() => (roadViewExpanded = true)} />
 
-  <!-- Minimal Right Map Controls Rail + Bottom-Left Speed Telemetry + Progressive Whisper -->
+  <!-- Automotive Radial Speedometer, Live Steering Wheel, Right Utility Rail & Traffic Alerts -->
   <DrivingHUD
     routes={G2_ROUTES}
     {activeRouteId}
     {frame}
+    {world}
+    {viewSurface}
+    {playerVehicle}
     {cameraMode}
     {mapTheme}
     {cameraLocked}
     {voiceEnabled}
     onSelectRoute={selectRoute}
+    onChangeViewSurface={(v) => (viewSurface = v)}
+    onCycleVehicle={cycleVehicle}
     onChangeTheme={(theme) => (mapTheme = theme)}
     onCycleCamera={cycleCamera}
     onRecenter={() => {
@@ -323,11 +393,11 @@
     }}
   />
 
-  <!-- Ultra-Clean Single-Row Floating Capsule Playback Dock -->
+  <!-- Cinematic Single-Row Floating Timeline & Playback Capsule -->
   <PlaybackDock
     {route}
     {frame}
-    {mapTheme}
+    mapTheme={viewSurface === 'map' ? mapTheme : 'night'}
     isPlaying={simState.isPlaying}
     speedMultiplier={simState.speedMultiplier}
     {quizMode}
@@ -343,19 +413,20 @@
     onToggleDrawer={() => (drawerOpen = !drawerOpen)}
   />
 
-  <!-- On-Demand Full Ontario Road Markings Studio -->
   {#if roadViewExpanded}
     <RoadMarkingsView
       checkpoint={frame.activeCheckpoint}
       {frame}
       {mapTheme}
       expanded={true}
-      onSwitchToSatellite={() => (mapTheme = 'satellite')}
+      onSwitchToSatellite={() => {
+        mapTheme = 'satellite'
+        viewSurface = 'map'
+      }}
       onToggleExpand={() => (roadViewExpanded = false)}
     />
   {/if}
 
-  <!-- Interactive Quiz Me Trap Decision Overlay -->
   {#if activeQuizCheckpoint}
     <QuizCard
       checkpoint={activeQuizCheckpoint}
@@ -364,7 +435,6 @@
     />
   {/if}
 
-  <!-- Interactive 4-Maneuver Animated Visualizer Modal -->
   <ManeuverModal
     activeId={activeManeuverId}
     onSelect={(id) => (activeManeuverId = id)}

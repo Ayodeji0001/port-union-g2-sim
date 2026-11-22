@@ -1,0 +1,458 @@
+import { Context, Effect, Layer } from 'effect'
+import type { CoordTuple, G2Route, LaneSceneKind } from '../domain/schema'
+import { bearingDeg, type RouteIndex, sampleRouteAtDistance, toRad } from './geo'
+
+export type TrafficVehicleKind = 'sedan' | 'suv' | 'hatchback' | 'ttc-bus' | 'cyclist'
+
+export interface TrafficActor {
+  readonly id: string
+  readonly kind: TrafficVehicleKind
+  readonly colorHex: number
+  readonly position: CoordTuple
+  readonly bearing: number
+  readonly speedKmh: number
+  readonly isBraking: boolean
+  readonly isParked: boolean
+}
+
+export interface PedestrianActor {
+  readonly id: string
+  readonly position: CoordTuple
+  readonly bearing: number
+  readonly walkPhase: number
+  readonly shirtColorHex: number
+  readonly isCrossing: boolean
+}
+
+export interface StreetProp {
+  readonly id: string
+  readonly kind: 'stop-sign' | 'traffic-light'
+  readonly position: CoordTuple
+  readonly bearing: number
+  readonly lightState?: 'green' | 'amber' | 'red'
+}
+
+export interface WorldSnapshot {
+  readonly traffic: readonly TrafficActor[]
+  readonly pedestrians: readonly PedestrianActor[]
+  readonly props: readonly StreetProp[]
+  readonly nearbyAlert: string | null
+}
+
+/**
+ * Offset a WGS84 point laterally relative to a road bearing.
+ * Positive `rightMeters` shifts to the RIGHT side of travel (Ontario right-hand driving lane).
+ */
+export function offsetLateral(
+  coord: CoordTuple,
+  bearingDegrees: number,
+  rightMeters: number,
+): CoordTuple {
+  if (Math.abs(rightMeters) < 0.01) return coord
+  const perpRad = toRad((bearingDegrees + 90) % 360)
+  const dNorth = Math.cos(perpRad) * rightMeters
+  const dEast = Math.sin(perpRad) * rightMeters
+  const latRad = toRad(coord[1])
+  const dLat = dNorth / 111320
+  const dLon = dEast / (111320 * Math.cos(latRad))
+  return [coord[0] + dLon, coord[1] + dLat]
+}
+
+/**
+ * Compute realistic Ontario right-hand lateral lane offset (in meters right of road centerline)
+ * plus front-wheel steering angle so the 3D car physically hugs the right lane, pulls over to
+ * the curb for parallel/uphill parking, and shifts smoothly across lanes on Sheppard Ave E!
+ */
+export function computePlayerKinematics(
+  scene: LaneSceneKind,
+  distSinceCheckpoint: number,
+  distanceToNextM: number,
+  bearingNow: number,
+  bearingAhead: number,
+  isDwelling: boolean,
+): {
+  readonly lateralOffsetM: number
+  readonly wheelSteerDeg: number
+} {
+  // Base Ontario right-lane offset (meters right of road centerline)
+  let lateralOffsetM = 1.9
+
+  switch (scene) {
+    case 'plaza-exit':
+    case 'plaza-park':
+      lateralOffsetM = 1.2
+      break
+    case 'arterial-right-lane':
+      // 4-lane Kingston Rd / Sheppard Ave E: dead-center of rightmost curb driving lane
+      lateralOffsetM = 4.85
+      break
+    case 'arterial-lane-change': {
+      // Smooth realistic S-curve: right lane (4.85m) -> left passing lane (2.1m) -> return right (4.85m)
+      const phase = Math.max(0, Math.min(1, distSinceCheckpoint / 160))
+      const shiftLeft = Math.sin(phase * Math.PI)
+      lateralOffsetM = 4.85 - shiftLeft * 2.75
+      break
+    }
+    case 'parallel-park':
+    case 'uphill-park': {
+      // Pull neatly to the curb (~3.1m right of centerline) during the maneuver dwell
+      const pullFactor = isDwelling ? 1 : Math.max(0, 1 - distSinceCheckpoint / 45)
+      lateralOffsetM = 1.9 + pullFactor * 1.25
+      break
+    }
+    case 'left-turn-yield':
+      // Position close to yellow centerline while yielding for left turn
+      lateralOffsetM = 1.35
+      break
+    default:
+      lateralOffsetM = 1.95
+  }
+
+  // Compute front-wheel steering angle (degrees)
+  let wheelSteerDeg = 0
+  if (isDwelling && scene === 'uphill-park') {
+    // Authentic Port Union Uphill Park: front wheels visibly turned HARD LEFT (-32 deg) away from curb!
+    wheelSteerDeg = -32
+  } else if (isDwelling && scene === 'parallel-park') {
+    wheelSteerDeg = 28
+  } else if (isDwelling && scene === 'left-turn-yield') {
+    // Ontario rule: keep front wheels strictly STRAIGHT while waiting to turn left
+    wheelSteerDeg = 0
+  } else {
+    const delta = ((((bearingAhead - bearingNow) % 360) + 540) % 360) - 180
+    wheelSteerDeg = Math.max(-32, Math.min(32, delta * 1.15))
+  }
+
+  // Slight natural curb hug right before right-turn corners
+  if (distanceToNextM < 25 && scene === 'stop-right-turn') {
+    lateralOffsetM += 0.35
+  }
+
+  return { lateralOffsetM, wheelSteerDeg }
+}
+
+interface TrafficSpec {
+  readonly id: string
+  readonly kind: TrafficVehicleKind
+  readonly colorHex: number
+  readonly startDistM: number
+  readonly speedMs: number
+  readonly direction: 1 | -1
+  readonly laneOffsetM: number
+  readonly minDistM: number
+  readonly maxDistM: number
+}
+
+interface CrosswalkSpec {
+  readonly id: string
+  readonly start: CoordTuple
+  readonly end: CoordTuple
+  readonly shirtColorHex: number
+  readonly cycleSec: number
+  readonly phaseOffset: number
+}
+
+const CROSSWALKS: readonly CrosswalkSpec[] = [
+  {
+    // 91 Rylander Blvd Plaza Exit Sidewalk Pedestrian
+    id: 'ped-plaza-exit',
+    start: [-79.15288, 43.79772],
+    end: [-79.15242, 43.79776],
+    shirtColorHex: 0xe11d48,
+    cycleSec: 16,
+    phaseOffset: 0.15,
+  },
+  {
+    // Rylander & Tideswell All-Way Stop Crosswalk Pedestrian
+    id: 'ped-tideswell-stop',
+    start: [-79.15495, 43.79752],
+    end: [-79.15472, 43.79734],
+    shirtColorHex: 0x0284c7,
+    cycleSec: 18,
+    phaseOffset: 0.48,
+  },
+  {
+    // Durness Ave Residential Walker (sidewalk/crosswalk)
+    id: 'ped-durness',
+    start: [-79.15425, 43.79982],
+    end: [-79.15365, 43.79988],
+    shirtColorHex: 0x16a34a,
+    cycleSec: 22,
+    phaseOffset: 0.72,
+  },
+  {
+    // Sheppard Ave E & Kingston Rd Crosswalk Pedestrian
+    id: 'ped-sheppard-kingston',
+    start: [-79.14635, 43.79914],
+    end: [-79.14605, 43.79886],
+    shirtColorHex: 0xd97706,
+    cycleSec: 15,
+    phaseOffset: 0.3,
+  },
+]
+
+const STREET_PROPS: readonly StreetProp[] = [
+  {
+    id: 'stop-tideswell',
+    kind: 'stop-sign',
+    position: [-79.15475, 43.79741],
+    bearing: 270,
+  },
+  {
+    id: 'stop-durnford',
+    kind: 'stop-sign',
+    position: [-79.15082, 43.80019],
+    bearing: 90,
+  },
+  {
+    id: 'light-sheppard-kingston',
+    kind: 'traffic-light',
+    position: [-79.14632, 43.79906],
+    bearing: 130,
+  },
+  {
+    id: 'light-kingston-rylander',
+    kind: 'traffic-light',
+    position: [-79.14912, 43.79716],
+    bearing: 230,
+  },
+]
+
+export interface TrafficWorldShape {
+  readonly computeWorld: (
+    route: G2Route,
+    index: RouteIndex,
+    elapsedSec: number,
+    playerDistM: number,
+  ) => Effect.Effect<WorldSnapshot>
+}
+
+export class TrafficWorld extends Context.Tag('TrafficWorld')<TrafficWorld, TrafficWorldShape>() {}
+
+function buildRouteTrafficSpecs(route: G2Route, totalLen: number): readonly TrafficSpec[] {
+  const isRouteA = route.id === 'durness-hill-loop'
+  const arterialStart = isRouteA ? 1030 : 985
+  const arterialEnd = isRouteA ? 1720 : 2155
+
+  return [
+    // Iconic Red & White Toronto TTC Bus cruising Sheppard Ave E -> Kingston Rd in the right curb lane
+    {
+      id: 'ttc-bus-86',
+      kind: 'ttc-bus',
+      colorHex: 0xdc2626,
+      startDistM: arterialStart + 260,
+      speedMs: 11.2,
+      direction: 1,
+      laneOffsetM: 5.5,
+      minDistM: arterialStart,
+      maxDistM: arterialEnd,
+    },
+    // Fast arterial SUV in adjacent left passing lane on Sheppard / Kingston
+    {
+      id: 'arterial-suv-1',
+      kind: 'suv',
+      colorHex: 0x3b82f6,
+      startDistM: arterialStart + 120,
+      speedMs: 15.8,
+      direction: 1,
+      laneOffsetM: 2.8,
+      minDistM: arterialStart,
+      maxDistM: arterialEnd,
+    },
+    // Oncoming arterial traffic in opposite westbound lanes (cleanly left of yellow centerline!)
+    {
+      id: 'arterial-oncoming-1',
+      kind: 'sedan',
+      colorHex: 0x0f766e,
+      startDistM: arterialEnd - 90,
+      speedMs: 15.2,
+      direction: -1,
+      laneOffsetM: 2.2,
+      minDistM: arterialStart,
+      maxDistM: arterialEnd,
+    },
+    {
+      id: 'arterial-oncoming-2',
+      kind: 'hatchback',
+      colorHex: 0xb91c1c,
+      startDistM: arterialStart + 380,
+      speedMs: 14.0,
+      direction: -1,
+      laneOffsetM: 2.4,
+      minDistM: arterialStart,
+      maxDistM: arterialEnd,
+    },
+    // Oncoming local traffic on Rylander Blvd (yield check when exiting/entering plaza!)
+    {
+      id: 'rylander-oncoming',
+      kind: 'suv',
+      colorHex: 0x7f1d1d,
+      startDistM: 220,
+      speedMs: 9.8,
+      direction: -1,
+      laneOffsetM: 2.2,
+      minDistM: 92,
+      maxDistM: 255,
+    },
+    // Residential oncoming car on Tideswell / Durness
+    {
+      id: 'residential-oncoming',
+      kind: 'sedan',
+      colorHex: 0x0f766e,
+      startDistM: 640,
+      speedMs: 8.6,
+      direction: -1,
+      laneOffsetM: 2.1,
+      minDistM: 275,
+      maxDistM: Math.min(920, totalLen - 150),
+    },
+    // Cyclist riding along Sheppard Ave E / Kingston Rd curb edge (Ontario 1-metre passing law!)
+    {
+      id: 'sheppard-cyclist',
+      kind: 'cyclist',
+      colorHex: 0x0ea5e9,
+      startDistM: arterialStart + 185,
+      speedMs: 5.4,
+      direction: 1,
+      laneOffsetM: 6.45,
+      minDistM: arterialStart,
+      maxDistM: arterialEnd,
+    },
+    // Rylander return traffic ahead
+    {
+      id: 'rylander-return-car',
+      kind: 'hatchback',
+      colorHex: 0x475569,
+      startDistM: Math.max(arterialEnd + 60, totalLen - 380),
+      speedMs: 9.4,
+      direction: 1,
+      laneOffsetM: 2.0,
+      minDistM: Math.max(arterialEnd + 15, totalLen - 430),
+      maxDistM: totalLen - 105,
+    },
+  ]
+}
+
+export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
+  computeWorld: (route, index, elapsedSec, playerDistM) =>
+    Effect.sync(() => {
+      const specs = buildRouteTrafficSpecs(route, index.totalLengthM)
+      const traffic: TrafficActor[] = []
+
+      // 1. Add real parked reference cars (Parallel park target on Tideswell + Durness residential car)
+      const parallelCp = route.checkpoints.find((c) => c.kind === 'parallel-park')
+      if (parallelCp) {
+        const refSample = sampleRouteAtDistance(
+          index,
+          Math.min(index.totalLengthM - 10, parallelCp.distanceM + 9),
+        )
+        traffic.push({
+          id: 'parked-parallel-target',
+          kind: 'sedan',
+          colorHex: 0x475569,
+          position: offsetLateral(refSample.position, refSample.bearing, 3.3),
+          bearing: refSample.bearing,
+          speedKmh: 0,
+          isBraking: false,
+          isParked: true,
+        })
+      }
+
+      const hillCp = route.checkpoints.find((c) => c.kind === 'uphill-park')
+      if (hillCp) {
+        const refSample = sampleRouteAtDistance(
+          index,
+          Math.min(index.totalLengthM - 10, hillCp.distanceM + 26),
+        )
+        traffic.push({
+          id: 'parked-hill-neighbor',
+          kind: 'suv',
+          colorHex: 0x1e293b,
+          position: offsetLateral(refSample.position, refSample.bearing, 3.3),
+          bearing: refSample.bearing,
+          speedKmh: 0,
+          isBraking: false,
+          isParked: true,
+        })
+      }
+
+      // 2. Living moving traffic vehicles
+      let nearbyAlert: string | null = null
+
+      for (const spec of specs) {
+        const span = Math.max(40, spec.maxDistM - spec.minDistM)
+        const rawOffset =
+          (spec.startDistM - spec.minDistM + spec.direction * spec.speedMs * elapsedSec) % span
+        const wrapped = ((rawOffset % span) + span) % span
+        let dist = spec.minDistM + wrapped
+
+        // Prevent same-direction vehicle from spawning/colliding directly inside player car
+        if (spec.direction === 1 && Math.abs(dist - playerDistM) < 22 && spec.laneOffsetM > 3) {
+          dist = Math.min(spec.maxDistM, playerDistM + 34)
+        }
+
+        const sample = sampleRouteAtDistance(index, dist)
+        const travelBearing = spec.direction === 1 ? sample.bearing : (sample.bearing + 180) % 360
+        const pos = offsetLateral(sample.position, travelBearing, spec.laneOffsetM)
+
+        // TTC bus realistically pauses briefly near mid-Kingston Rd stop
+        const isBusStop = spec.kind === 'ttc-bus' && Math.abs(dist - (spec.maxDistM - 135)) < 16
+
+        traffic.push({
+          id: spec.id,
+          kind: spec.kind,
+          colorHex: spec.colorHex,
+          position: pos,
+          bearing: travelBearing,
+          speedKmh: isBusStop ? 0 : Math.round(spec.speedMs * 3.6),
+          isBraking: isBusStop,
+          isParked: false,
+        })
+
+        if (spec.kind === 'ttc-bus' && Math.abs(dist - playerDistM) < 75) {
+          nearbyAlert = isBusStop
+            ? 'TTC Bus Stopped Ahead · Leave 3s Space'
+            : 'TTC Bus in Right Lane · Maintain Safe Buffer'
+        }
+      }
+
+      // 3. Animated 3D Pedestrians walking across Port Union crosswalks
+      const pedestrians: PedestrianActor[] = CROSSWALKS.map((cw) => {
+        const cyclePos = (((elapsedSec / cw.cycleSec + cw.phaseOffset) % 1) + 1) % 1
+        // Smooth ping-pong crossing with brief curb pause
+        const goingForward = cyclePos < 0.5
+        const t = goingForward ? cyclePos * 2 : (1 - cyclePos) * 2
+        const eased = t < 0.1 ? 0 : t > 0.9 ? 1 : (t - 0.1) / 0.8
+        const pos: CoordTuple = [
+          cw.start[0] + (cw.end[0] - cw.start[0]) * eased,
+          cw.start[1] + (cw.end[1] - cw.start[1]) * eased,
+        ]
+        const brg = goingForward ? bearingDeg(cw.start, cw.end) : bearingDeg(cw.end, cw.start)
+        const isCrossing = eased > 0.05 && eased < 0.95
+        return {
+          id: cw.id,
+          position: pos,
+          bearing: brg,
+          walkPhase: elapsedSec * 6.5,
+          shirtColorHex: cw.shirtColorHex,
+          isCrossing,
+        }
+      })
+
+      // 4. Live 3D Street Props (STOP signs + cycling Traffic Lights)
+      const lightCycle = elapsedSec % 16
+      const lightState: 'green' | 'amber' | 'red' =
+        lightCycle < 10 ? 'green' : lightCycle < 12.5 ? 'amber' : 'red'
+
+      const props: StreetProp[] = STREET_PROPS.map((p) =>
+        p.kind === 'traffic-light' ? { ...p, lightState } : p,
+      )
+
+      return {
+        traffic,
+        pedestrians,
+        props,
+        nearbyAlert,
+      }
+    }),
+})

@@ -4,6 +4,7 @@ import { decodeRoutesEffect, G2_ROUTES } from '../data/routes'
 import { makeProgressStoreMemoryLive, ProgressStore } from '../services/progressStore'
 import { buildRouteIndex, formatDistance, haversineM, lerpAngle } from './geo'
 import { computeReadinessScore, SimulationEngine, SimulationEngineLive } from './simulation'
+import { computePlayerKinematics, TrafficWorld, TrafficWorldLive } from './traffic'
 
 describe('Port Union G2 Route Schema & Data Integrity', () => {
   it('validates all Port Union routes via Effect Schema', () => {
@@ -154,5 +155,25 @@ describe('Effect-TS SimulationEngine', () => {
     })
 
     Effect.runSync(program.pipe(Effect.provide(makeProgressStoreMemoryLive())))
+  })
+
+  it('computes Ontario right-hand lane offsets, uphill left wheel crank, and living 3D world traffic/pedestrians', () => {
+    const uphill = computePlayerKinematics('uphill-park', 0, 50, 90, 90, true)
+    expect(uphill.wheelSteerDeg).toBe(-32)
+    expect(uphill.lateralOffsetM).toBeGreaterThan(2.8)
+
+    const leftYield = computePlayerKinematics('left-turn-yield', 0, 40, 270, 270, true)
+    expect(leftYield.wheelSteerDeg).toBe(0)
+
+    const world = Effect.runSync(
+      Effect.gen(function* () {
+        const tw = yield* TrafficWorld
+        return yield* tw.computeWorld(routeA, indexA, 12.5, 1100)
+      }).pipe(Effect.provide(TrafficWorldLive)),
+    )
+    expect(world.traffic.some((v) => v.kind === 'ttc-bus')).toBe(true)
+    expect(world.traffic.some((v) => v.isParked)).toBe(true)
+    expect(world.pedestrians.length).toBeGreaterThanOrEqual(4)
+    expect(world.props.length).toBeGreaterThanOrEqual(4)
   })
 })
