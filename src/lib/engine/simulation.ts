@@ -97,15 +97,18 @@ export function getCheckpointContext(
   checkpoints: readonly RouteCheckpoint[],
   distanceM: number,
 ): {
+  readonly prev: RouteCheckpoint | null
   readonly active: RouteCheckpoint
   readonly next: RouteCheckpoint | null
   readonly distanceToNextM: number
 } {
+  let prev: RouteCheckpoint | null = null
   let active = checkpoints[0]
   let next: RouteCheckpoint | null = checkpoints[1] ?? null
 
   for (let i = 0; i < checkpoints.length; i++) {
     if (distanceM >= checkpoints[i].distanceM - 2) {
+      prev = i > 0 ? checkpoints[i - 1] : null
       active = checkpoints[i]
       next = checkpoints[i + 1] ?? null
     } else {
@@ -114,7 +117,52 @@ export function getCheckpointContext(
   }
 
   const distanceToNextM = next ? Math.max(0, next.distanceM - distanceM) : 0
-  return { active, next, distanceToNextM }
+  return { prev, active, next, distanceToNextM }
+}
+
+function computeSmoothedKinematics(
+  route: G2Route,
+  distanceM: number,
+  bearingNow: number,
+  bearingAhead: number,
+  isDwelling: boolean,
+): { readonly lateralOffsetM: number; readonly wheelSteerDeg: number } {
+  const ctx = getCheckpointContext(route.checkpoints, distanceM)
+  const distSinceActive = Math.max(0, distanceM - ctx.active.distanceM)
+  const cur = computePlayerKinematics(
+    ctx.active.laneScene,
+    distSinceActive,
+    ctx.distanceToNextM,
+    bearingNow,
+    bearingAhead,
+    isDwelling,
+    ctx.active.speedLimitKmh,
+  )
+
+  // Smoothly blend lane offsets across road-width / lane-scene transitions (zero sudden lateral jumps!)
+  // Keep parallel-park & uphill-park bypass arcs unblended so clearance around parked cars is guaranteed.
+  const isBypassScene =
+    ctx.active.laneScene === 'parallel-park' || ctx.active.laneScene === 'uphill-park'
+  if (ctx.prev && !isDwelling && !isBypassScene && distSinceActive < 36) {
+    const prevBase = computePlayerKinematics(
+      ctx.prev.laneScene,
+      Math.max(40, ctx.active.distanceM - ctx.prev.distanceM),
+      0,
+      bearingNow,
+      bearingAhead,
+      false,
+      ctx.prev.speedLimitKmh,
+    )
+    const rawT = Math.max(0, Math.min(1, distSinceActive / 36))
+    const blend = rawT * rawT * (3 - 2 * rawT)
+    return {
+      lateralOffsetM:
+        prevBase.lateralOffsetM + (cur.lateralOffsetM - prevBase.lateralOffsetM) * blend,
+      wheelSteerDeg: cur.wheelSteerDeg,
+    }
+  }
+
+  return cur
 }
 
 export function offsetPathIntoRightLane(
@@ -129,27 +177,11 @@ export function offsetPathIntoRightLane(
   const end = Math.max(start, Math.min(index.totalLengthM, toDistM))
   for (let d = start; d < end; d += stepM) {
     const s = sampleRouteAtDistance(index, d)
-    const ctx = getCheckpointContext(route.checkpoints, d)
-    const { lateralOffsetM } = computePlayerKinematics(
-      ctx.active.laneScene,
-      Math.max(0, d - ctx.active.distanceM),
-      ctx.distanceToNextM,
-      s.bearing,
-      s.bearing,
-      false,
-    )
+    const { lateralOffsetM } = computeSmoothedKinematics(route, d, s.bearing, s.bearing, false)
     out.push(offsetLateral(s.position, s.bearing, lateralOffsetM))
   }
   const endSample = sampleRouteAtDistance(index, end)
-  const endCtx = getCheckpointContext(route.checkpoints, end)
-  const endKin = computePlayerKinematics(
-    endCtx.active.laneScene,
-    Math.max(0, end - endCtx.active.distanceM),
-    endCtx.distanceToNextM,
-    endSample.bearing,
-    endSample.bearing,
-    false,
-  )
+  const endKin = computeSmoothedKinematics(route, end, endSample.bearing, endSample.bearing, false)
   out.push(offsetLateral(endSample.position, endSample.bearing, endKin.lateralOffsetM))
   if (out.length === 1) {
     const nextPt = sampleRouteAtDistance(index, Math.min(index.totalLengthM, end + 1)).position
@@ -168,10 +200,9 @@ function computeFrameSync(route: G2Route, index: RouteIndex, state: SimMachineSt
   const { active, next, distanceToNextM } = getCheckpointContext(route.checkpoints, state.distanceM)
 
   const distSinceActive = Math.max(0, state.distanceM - active.distanceM)
-  const { lateralOffsetM, wheelSteerDeg } = computePlayerKinematics(
-    active.laneScene,
-    distSinceActive,
-    distanceToNextM,
+  const { lateralOffsetM, wheelSteerDeg } = computeSmoothedKinematics(
+    route,
+    state.distanceM,
     bearing,
     aheadSample.bearing,
     state.isDwelling,
@@ -195,21 +226,26 @@ function computeFrameSync(route: G2Route, index: RouteIndex, state: SimMachineSt
     isBraking = true
     gear = 'D'
     signal = next?.signal ?? active.signal
+  } else if (state.completed || active.kind === 'arrive-park') {
+    targetSpeed = 0
+    isBraking = true
+    gear = 'P'
+    signal = 'none'
   } else if (!state.isPlaying && state.distanceM === 0) {
     targetSpeed = 0
     isBraking = false
     gear = 'P'
     signal = 'none'
+  } else if (!state.isPlaying) {
+    targetSpeed = 0
+    isBraking = false
+    gear = active.dwellGear ?? 'D'
+    signal = next && next.signal !== 'none' && distanceToNextM <= 70 ? next.signal : active.signal
   } else if (state.isDwelling) {
     targetSpeed = 0
     isBraking = true
     gear = active.dwellGear ?? 'D'
     signal = active.signal
-  } else if (state.completed) {
-    targetSpeed = 0
-    isBraking = true
-    gear = 'P'
-    signal = 'none'
   } else {
     if (distSinceActive < 45 && (active.dwellSeconds || active.kind.startsWith('turn'))) {
       const ramp = Math.min(1, 0.28 + (distSinceActive / 45) * 0.72)
@@ -318,9 +354,9 @@ export const SimulationEngineLive = Layer.succeed(SimulationEngine, {
 
       const safeDt = Math.max(0, Math.min(0.25, deltaSec))
 
-      // Handle active dwell countdown (3-sec stop, uphill park, etc.)
+      // Handle active dwell countdown (scales cleanly with speedMultiplier so 4x feels crisp!)
       if (state.isDwelling) {
-        const remaining = state.dwellRemainingSec - safeDt * Math.min(2, state.speedMultiplier)
+        const remaining = state.dwellRemainingSec - safeDt * state.speedMultiplier
         if (remaining > 0) {
           return { ...state, dwellRemainingSec: remaining }
         }
@@ -417,15 +453,17 @@ export const SimulationEngineLive = Layer.succeed(SimulationEngine, {
       }
     }
     visited.add(target.id)
+    const isFinal = target.kind === 'arrive-park'
     return Effect.succeed({
       ...state,
       distanceM: target.distanceM,
+      isPlaying: isFinal ? false : state.isPlaying,
       isDwelling: false,
       dwellRemainingSec: 0,
       dwellCompletedIds: doneBefore,
       activeQuizCheckpointId: null,
       visitedCheckpoints: visited,
-      completed: false,
+      completed: isFinal,
     })
   },
 

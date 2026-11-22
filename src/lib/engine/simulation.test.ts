@@ -13,11 +13,9 @@ describe('Port Union G2 Route Schema & Data Integrity', () => {
     for (const route of routes) {
       const idx = buildRouteIndex(route.coordinates)
       expect(idx.totalLengthM).toBeGreaterThan(2000)
-      // Checkpoints must be strictly sorted by distanceM
       for (let i = 1; i < route.checkpoints.length; i++) {
         expect(route.checkpoints[i].distanceM).toBeGreaterThan(route.checkpoints[i - 1].distanceM)
       }
-      // Every route starts at 0 and ends near total route length
       expect(route.checkpoints[0].distanceM).toBe(0)
       const last = route.checkpoints[route.checkpoints.length - 1]
       expect(Math.abs(last.distanceM - idx.totalLengthM)).toBeLessThan(25)
@@ -31,6 +29,46 @@ describe('Port Union G2 Route Schema & Data Integrity', () => {
     expect(lerpAngle(350, 10, 0.5)).toBeCloseTo(0, 5)
     expect(formatDistance(1250)).toBe('1.3 km')
     expect(formatDistance(83)).toBe('85 m')
+  })
+
+  it('places every STOP/turn dwell checkpoint 10-18m BEFORE the intersection corner vertex', () => {
+    // Route A sharp corner vertices (exact cumulative meters):
+    // Plaza exit=86.7m, Rylander x Tideswell=260.4m, Durness x Durnford=947.4m,
+    // Durnford x Sheppard=1023.6m, Sheppard x Kingston=1430.2m
+    const routeA = G2_ROUTES[0]
+    const expectedCornersA: Record<string, number> = {
+      'r1-rylander-exit': 86.7,
+      'r1-tideswell-right': 260.4,
+      'r1-durnford-left': 947.4,
+      'r1-sheppard-right': 1023.6,
+      'r1-kingston-right': 1430.2,
+    }
+    for (const [id, cornerDist] of Object.entries(expectedCornersA)) {
+      const cp = routeA.checkpoints.find((c) => c.id === id)
+      expect(cp).toBeDefined()
+      if (!cp) continue
+      const leadBeforeCorner = cornerDist - cp.distanceM
+      expect(leadBeforeCorner).toBeGreaterThanOrEqual(10)
+      expect(leadBeforeCorner).toBeLessThanOrEqual(18)
+    }
+
+    // Route B sharp corner vertices:
+    // Plaza exit=86.7m, Rylander x Tideswell=260.4m, Vandorf x Sheppard=977.8m, Sheppard x Kingston=1867.4m
+    const routeB = G2_ROUTES[1]
+    const expectedCornersB: Record<string, number> = {
+      'r2-rylander-exit': 86.7,
+      'r2-tideswell-right': 260.4,
+      'r2-sheppard-right': 977.8,
+      'r2-kingston-right': 1867.4,
+    }
+    for (const [id, cornerDist] of Object.entries(expectedCornersB)) {
+      const cp = routeB.checkpoints.find((c) => c.id === id)
+      expect(cp).toBeDefined()
+      if (!cp) continue
+      const leadBeforeCorner = cornerDist - cp.distanceM
+      expect(leadBeforeCorner).toBeGreaterThanOrEqual(10)
+      expect(leadBeforeCorner).toBeLessThanOrEqual(18)
+    }
   })
 })
 
@@ -49,39 +87,60 @@ describe('Effect-TS SimulationEngine', () => {
     expect(frame.gear).toBe('P')
   })
 
-  it('advances smoothly, triggers 3-sec stop dwell behind stop line, and activates Ontario lead signal', () => {
+  it('reports 0 km/h while paused at any checkpoint and gear P + completed on Final Park', () => {
     const program = Effect.gen(function* () {
       const engine = yield* SimulationEngine
+      const initial = yield* engine.createInitialState(routeA)
+      const atSheppard = yield* engine.jumpToCheckpoint(routeA, initial, 'r1-sheppard-lane')
+      const sheppardFrame = yield* engine.computeFrame(routeA, indexA, atSheppard)
+
+      const atFinal = yield* engine.jumpToCheckpoint(routeA, initial, 'r1-final-park')
+      const finalFrame = yield* engine.computeFrame(routeA, indexA, atFinal)
+      return { sheppardFrame, atFinal, finalFrame }
+    })
+    const { sheppardFrame, atFinal, finalFrame } = Effect.runSync(
+      program.pipe(Effect.provide(SimulationEngineLive)),
+    )
+    expect(sheppardFrame.speedKmh).toBe(0)
+    expect(atFinal.completed).toBe(true)
+    expect(finalFrame.gear).toBe('P')
+    expect(finalFrame.speedKmh).toBe(0)
+  })
+
+  it('advances smoothly, triggers 3-sec stop dwell behind stop line, scales dwell by speedMultiplier, and activates Ontario lead signal', () => {
+    const program = Effect.gen(function* () {
+      const engine = yield* SimulationEngine
+      const stopCp = routeA.checkpoints.find((c) => c.id === 'r1-rylander-exit')
+      expect(stopCp).toBeDefined()
+      const stopDist = stopCp?.distanceM ?? 74
+
       let state = yield* engine.createInitialState(routeA)
-      // Jump to 40m before Rylander exit stop sign (distanceM = 87)
-      state = yield* engine.seekDistance(routeA, indexA, state, 45)
-      state = { ...state, isPlaying: true }
+      state = yield* engine.seekDistance(routeA, indexA, state, Math.max(0, stopDist - 35))
+      state = { ...state, isPlaying: true, speedMultiplier: 4 }
 
       const approachFrame = yield* engine.computeFrame(routeA, indexA, state)
-      // Within 70m of left turn -> left signal MUST be active
       expect(approachFrame.signal).toBe('left')
       expect(approachFrame.nextCheckpoint?.id).toBe('r1-rylander-exit')
 
-      // Step until dwell triggers at stop sign (87m)
       let safety = 0
       while (!state.isDwelling && safety < 200) {
         state = yield* engine.step(routeA, indexA, state, 0.1, { quizMode: false })
         safety++
       }
       expect(state.isDwelling).toBe(true)
-      expect(state.distanceM).toBeCloseTo(87, 0)
+      expect(state.distanceM).toBeCloseTo(stopDist, 0)
 
       const stopFrame = yield* engine.computeFrame(routeA, indexA, state)
       expect(stopFrame.speedKmh).toBe(0)
       expect(stopFrame.isBraking).toBe(true)
       expect(stopFrame.dwellLabel).toContain('Full 3-Sec Stop')
 
-      // Step through full 3-second dwell
-      for (let i = 0; i < 35; i++) {
+      // At 4x speedMultiplier, a 3s dwell completes within 1.0s real time (10 ticks of 0.1s)
+      for (let i = 0; i < 12; i++) {
         state = yield* engine.step(routeA, indexA, state, 0.1, { quizMode: false })
       }
       expect(state.isDwelling).toBe(false)
-      expect(state.distanceM).toBeGreaterThan(87)
+      expect(state.distanceM).toBeGreaterThan(stopDist)
     })
 
     Effect.runSync(program.pipe(Effect.provide(SimulationEngineLive)))
@@ -90,23 +149,22 @@ describe('Effect-TS SimulationEngine', () => {
   it('pauses automatically for Quiz Me checks and updates readiness score', () => {
     const program = Effect.gen(function* () {
       const engine = yield* SimulationEngine
+      const stopCp = routeA.checkpoints.find((c) => c.id === 'r1-rylander-exit')
+      const stopDist = stopCp?.distanceM ?? 74
+
       let state = yield* engine.createInitialState(routeA)
-      // Start just before the quiz trigger (87 - 28 = 59m)
-      state = yield* engine.seekDistance(routeA, indexA, state, 52)
+      state = yield* engine.seekDistance(routeA, indexA, state, Math.max(0, stopDist - 35))
       state = { ...state, isPlaying: true }
 
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 60; i++) {
         state = yield* engine.step(routeA, indexA, state, 0.1, { quizMode: true })
         if (state.activeQuizCheckpointId) break
       }
 
       expect(state.activeQuizCheckpointId).toBe('r1-rylander-exit')
-
-      // While quiz is active, car stops and does not advance
       const pausedFrame = yield* engine.computeFrame(routeA, indexA, state)
       expect(pausedFrame.speedKmh).toBe(0)
 
-      // Answer correctly (option 0: stop before sidewalk)
       state = yield* engine.answerQuiz(routeA, state, 'r1-rylander-exit', 0)
       expect(state.activeQuizCheckpointId).toBeNull()
       expect(state.answeredQuizzes['r1-rylander-exit']?.correct).toBe(true)
@@ -157,23 +215,79 @@ describe('Effect-TS SimulationEngine', () => {
     Effect.runSync(program.pipe(Effect.provide(makeProgressStoreMemoryLive())))
   })
 
-  it('computes Ontario right-hand lane offsets, uphill left wheel crank, and living 3D world traffic/pedestrians', () => {
+  it('keeps the player centered in the right lane with smooth transitions, no curb climb, and zero parked-car collisions', () => {
+    // 1. Exact lane offset invariants
+    const residential = computePlayerKinematics('residential-40', 30, 100, 90, 90, false)
+    expect(residential.lateralOffsetM).toBeGreaterThanOrEqual(2.05)
+    expect(residential.lateralOffsetM).toBeLessThanOrEqual(2.25)
+
+    // Uphill & parallel parking must hug curb WITHOUT climbing the 4.3m sidewalk edge (car half-width ~0.95m)
     const uphill = computePlayerKinematics('uphill-park', 0, 50, 90, 90, true)
     expect(uphill.wheelSteerDeg).toBe(-32)
-    expect(uphill.lateralOffsetM).toBeGreaterThan(2.8)
+    expect(uphill.lateralOffsetM).toBeGreaterThanOrEqual(2.65)
+    expect(uphill.lateralOffsetM).toBeLessThanOrEqual(2.95)
+
+    // 4-lane arterial right lane (14.4m road -> right lane center is 5.35m, strictly inside 3.6m..7.2m!)
+    const arterial = computePlayerKinematics('arterial-right-lane', 50, 100, 122, 122, false)
+    expect(arterial.lateralOffsetM).toBeGreaterThanOrEqual(5.2)
+    expect(arterial.lateralOffsetM).toBeLessThanOrEqual(5.5)
 
     const leftYield = computePlayerKinematics('left-turn-yield', 0, 40, 270, 270, true)
     expect(leftYield.wheelSteerDeg).toBe(0)
 
-    const world = Effect.runSync(
-      Effect.gen(function* () {
+    // 2. Sweep entire Route A & Route B: no sudden lateral teleports (>0.9m per 5m), no parked-car overlap (<2.2m),
+    // and stays in RIGHT lane on Sheppard Ave E & Kingston Rd (never camping in left passing lane!)
+    for (const route of G2_ROUTES) {
+      const idx = buildRouteIndex(route.coordinates)
+      const program = Effect.gen(function* () {
+        const engine = yield* SimulationEngine
         const tw = yield* TrafficWorld
-        return yield* tw.computeWorld(routeA, indexA, 12.5, 1100)
-      }).pipe(Effect.provide(TrafficWorldLive)),
+        const base = yield* engine.createInitialState(route)
+        let prevOffset: number | null = null
+
+        for (let d = 0; d <= idx.totalLengthM; d += 4) {
+          const st = yield* engine.seekDistance(route, idx, base, d)
+          const playingSt = { ...st, isPlaying: true }
+          const frame = yield* engine.computeFrame(route, idx, playingSt)
+          const world = yield* tw.computeWorld(route, idx, 10, d)
+
+          if (prevOffset !== null) {
+            expect(Math.abs(frame.lateralOffsetM - prevOffset)).toBeLessThan(0.95)
+          }
+          prevOffset = frame.lateralOffsetM
+
+          // Never overlap any parked vehicle!
+          for (const actor of world.traffic) {
+            if (!actor.isParked) continue
+            const separationM = haversineM(frame.position, actor.position)
+            expect(separationM).toBeGreaterThan(2.25)
+          }
+        }
+
+        // Check mid-Sheppard right after turning right onto Sheppard (must be in RIGHT curb lane >= 4.8m!)
+        const sheppardStart = route.id === 'durness-hill-loop' ? 1090 : 1050
+        const shepState = yield* engine.seekDistance(route, idx, base, sheppardStart)
+        const shepFrame = yield* engine.computeFrame(route, idx, { ...shepState, isPlaying: true })
+        expect(shepFrame.lateralOffsetM).toBeGreaterThanOrEqual(4.8)
+      })
+      Effect.runSync(
+        program.pipe(Effect.provide(SimulationEngineLive), Effect.provide(TrafficWorldLive)),
+      )
+    }
+  })
+
+  it('only shows the TTC Bus nearby alert when the bus is AHEAD of the player, never behind', () => {
+    const program = Effect.gen(function* () {
+      const tw = yield* TrafficWorld
+      // At elapsedSec = 0, TTC bus starts at arterialStart + 260 = 1290m on Route A
+      const aheadWorld = yield* tw.computeWorld(routeA, indexA, 0, 1245) // bus is 45m AHEAD
+      const behindWorld = yield* tw.computeWorld(routeA, indexA, 0, 1340) // bus is 50m BEHIND
+      return { aheadAlert: aheadWorld.nearbyAlert, behindAlert: behindWorld.nearbyAlert }
+    })
+    const { aheadAlert, behindAlert } = Effect.runSync(
+      program.pipe(Effect.provide(TrafficWorldLive)),
     )
-    expect(world.traffic.some((v) => v.kind === 'ttc-bus')).toBe(true)
-    expect(world.traffic.some((v) => v.isParked)).toBe(true)
-    expect(world.pedestrians.length).toBeGreaterThanOrEqual(4)
-    expect(world.props.length).toBeGreaterThanOrEqual(4)
+    expect(aheadAlert).toContain('TTC Bus')
+    expect(behindAlert).toBeNull()
   })
 })

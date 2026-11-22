@@ -26,6 +26,18 @@ test.describe('Port Union G2 Simulator E2E (Desktop & Mobile)', () => {
     await page.getByTestId('checkpoint-item-r1-sheppard-lane').click()
     await expect(page.getByTestId('nav-banner')).toContainText('Sheppard')
     await expect(page.getByTestId('speed-limit-sign')).toContainText('60')
+    // Regression: paused checkpoint jump must report 0 km/h
+    await expect(page.getByTestId('live-speed')).toHaveText('0')
+
+    // Regression: jumping to Final Park shows Replay and clicking Replay starts immediately while preserving speed
+    await page.getByTestId('speed-mult-btn').click() // 1.5x
+    await page.getByTestId('drawer-toggle-btn').click()
+    await page.getByTestId('checkpoint-item-r1-final-park').click()
+    await expect(page.getByTestId('play-pause-btn')).toContainText('Replay')
+    await page.getByTestId('play-pause-btn').click()
+    await expect(page.getByTestId('play-pause-btn')).toContainText('Pause')
+    await expect(page.getByTestId('speed-mult-btn')).toContainText('1.5×')
+    await page.getByTestId('play-pause-btn').click() // pause again
 
     // Switch to First-Person Driver Seat POV and back to 3D Chase
     await page.getByTestId('view-driver-btn').click()
