@@ -169,18 +169,18 @@
     </button>
   </div>
 
-  <!-- Vehicle Model Switcher (Coupe / Tesla Model S / Chevy Bolt Hatchback) -->
+  <!-- Vehicle Model Switcher (Pearl Coupe / Tesla Model S / Navy Touring Sedan) -->
   {#if viewSurface !== 'map'}
     <button
       type="button"
       data-testid="vehicle-switch-btn"
       onclick={onCycleVehicle}
-      title="Switch 3D Vehicle Model (Clearcoat Coupe / Tesla Model S / Chevy Bolt)"
+      title="Switch 3D Vehicle Model (Pearl Coupe / Tesla Model S / Navy Sedan)"
       class={`pointer-events-auto w-11 h-11 rounded-2xl flex flex-col items-center justify-center transition cursor-pointer ${pillGlass}`}
     >
       <Car class="w-4 h-4 text-emerald-400" />
       <span class="text-[7.5px] font-extrabold leading-none mt-0.5 uppercase tracking-tight">
-        {playerVehicle === 'tesla' ? 'TSLA' : playerVehicle === 'hatchback' ? 'BOLT' : 'CAR'}
+        {playerVehicle === 'tesla' ? 'TSLA' : playerVehicle === 'hatchback' ? 'SDN' : 'CAR'}
       </span>
     </button>
   {/if}

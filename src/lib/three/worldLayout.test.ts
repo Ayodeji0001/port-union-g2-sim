@@ -1,13 +1,18 @@
+import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { PORT_UNION_ROADS } from '$lib/data/portUnionWorld'
 import { G2_ROUTES } from '$lib/data/routes'
 import { buildRouteIndex, sampleRouteAtDistance } from '$lib/engine/geo'
+import { TrafficWorld, TrafficWorldLive } from '$lib/engine/traffic'
 import {
+  computeRoadSlopePitchRad,
   computeRouteRoadFurniture,
+  computeSafeFireHydrantPlacements,
   computeSafeStreetLampPlacements,
   computeSafeTreePlacements,
   distPointToSegmentXZ,
   getElevationAtXZ,
+  getKingstonTtcBusShelterPlacement,
   getPlazaDrivewayPoints,
   lngLatToWorldXZ,
   PLAZA_DRIVEWAY_WIDTH_M,
@@ -191,5 +196,102 @@ describe('Port Union 3D World Geometric Invariants (Zero Collisions & Exact Alig
     // Route B also stays continuous with no step at Vandorf
     const vandorfMid = lngLatToWorldXZ(sampleRouteAtDistance(idxB, 890).position)
     expect(getElevationAtXZ(vandorfMid[0], vandorfMid[1])).toBe(0)
+  })
+
+  it('keeps EVERY crosswalk pedestrian strictly curb-to-curb ON an actual painted crosswalk with varied outfits & heights', () => {
+    const furniture = computeRouteRoadFurniture()
+    const seenColors = new Set<number>()
+    const seenHeights = new Set<number>()
+
+    for (let t = 0; t <= 24; t += 2) {
+      const world = Effect.runSync(
+        Effect.gen(function* () {
+          const tw = yield* TrafficWorld
+          return yield* tw.computeWorld(routeA, idxA, t, 0)
+        }).pipe(Effect.provide(TrafficWorldLive)),
+      )
+
+      expect(world.pedestrians.length).toBeGreaterThanOrEqual(5)
+      for (const ped of world.pedestrians) {
+        seenColors.add(ped.shirtColorHex)
+        seenHeights.add(ped.heightScale)
+        const [px, pz] = lngLatToWorldXZ(ped.position)
+
+        // Must belong to one of our actual painted crosswalks: <= 0.8m along-road offset & strictly within curb-to-curb span!
+        let onSomeCrosswalk = false
+        for (const cw of furniture.crosswalks) {
+          const rad = (cw.bearingDeg * Math.PI) / 180
+          const fwdX = Math.sin(rad)
+          const fwdZ = -Math.cos(rad)
+          const rightX = Math.cos(rad)
+          const rightZ = Math.sin(rad)
+          const dx = px - cw.x
+          const dz = pz - cw.z
+          const along = Math.abs(dx * fwdX + dz * fwdZ)
+          const across = Math.abs(dx * rightX + dz * rightZ)
+          if (along <= 0.85 && across <= cw.roadWidth / 2 + 1.25) {
+            onSomeCrosswalk = true
+            break
+          }
+        }
+        expect(onSomeCrosswalk).toBe(true)
+      }
+    }
+
+    expect(seenColors.size).toBeGreaterThanOrEqual(4)
+    expect(seenHeights.size).toBeGreaterThanOrEqual(3)
+  })
+
+  it('computes accurate uphill/downhill slope pitch on Durness Ave and 0 pitch on flat streets', () => {
+    const climbing = sampleRouteAtDistance(idxA, 610)
+    const [cx, cz] = lngLatToWorldXZ(climbing.position)
+    expect(computeRoadSlopePitchRad(cx, cz, climbing.bearing)).toBeGreaterThan(0.008)
+
+    const descending = sampleRouteAtDistance(idxA, 855)
+    const [dx, dz] = lngLatToWorldXZ(descending.position)
+    expect(computeRoadSlopePitchRad(dx, dz, descending.bearing)).toBeLessThan(-0.008)
+
+    const flat = sampleRouteAtDistance(idxA, 150)
+    const [fx, fz] = lngLatToWorldXZ(flat.position)
+    expect(computeRoadSlopePitchRad(fx, fz, flat.bearing)).toBe(0)
+  })
+
+  it('places Scarborough fire hydrants and Kingston Rd TTC Bus Shelter strictly outside road asphalt', () => {
+    const hydrants = computeSafeFireHydrantPlacements(PORT_UNION_ROADS)
+    expect(hydrants.length).toBeGreaterThanOrEqual(12)
+    for (const [hx, hz] of hydrants) {
+      for (const r of PORT_UNION_ROADS) {
+        for (let i = 1; i < r.pts.length; i++) {
+          expect(
+            distPointToSegmentXZ(
+              hx,
+              hz,
+              r.pts[i - 1][0],
+              r.pts[i - 1][1],
+              r.pts[i][0],
+              r.pts[i][1],
+            ),
+          ).toBeGreaterThanOrEqual(r.width / 2 + 1.0)
+        }
+      }
+    }
+
+    const shelter = getKingstonTtcBusShelterPlacement()
+    let bestFromRoute = Number.POSITIVE_INFINITY
+    for (let i = 1; i < r1XZ.length; i++) {
+      bestFromRoute = Math.min(
+        bestFromRoute,
+        distPointToSegmentXZ(
+          shelter.x,
+          shelter.z,
+          r1XZ[i - 1][0],
+          r1XZ[i - 1][1],
+          r1XZ[i][0],
+          r1XZ[i][1],
+        ),
+      )
+    }
+    expect(bestFromRoute).toBeGreaterThanOrEqual(8.0)
+    expect(bestFromRoute).toBeLessThanOrEqual(12.5)
   })
 })

@@ -1,5 +1,6 @@
 import { Context, Effect, Layer } from 'effect'
 import type { CoordTuple, G2Route, LaneSceneKind } from '../domain/schema'
+import { computeRouteRoadFurniture } from '../three/worldLayout'
 import { bearingDeg, type RouteIndex, sampleRouteAtDistance, toRad } from './geo'
 
 export type TrafficVehicleKind = 'sedan' | 'suv' | 'hatchback' | 'ttc-bus' | 'cyclist'
@@ -21,6 +22,7 @@ export interface PedestrianActor {
   readonly bearing: number
   readonly walkPhase: number
   readonly shirtColorHex: number
+  readonly heightScale: number
   readonly isCrossing: boolean
 }
 
@@ -179,48 +181,60 @@ interface CrosswalkSpec {
   readonly start: CoordTuple
   readonly end: CoordTuple
   readonly shirtColorHex: number
+  readonly heightScale: number
   readonly cycleSec: number
   readonly phaseOffset: number
 }
 
-const CROSSWALKS: readonly CrosswalkSpec[] = [
-  {
-    // 91 Rylander Blvd Plaza Exit Sidewalk Pedestrian
-    id: 'ped-plaza-exit',
-    start: [-79.15288, 43.79772],
-    end: [-79.15242, 43.79776],
-    shirtColorHex: 0xe11d48,
-    cycleSec: 16,
-    phaseOffset: 0.15,
-  },
-  {
-    // Rylander & Tideswell All-Way Stop Crosswalk Pedestrian
-    id: 'ped-tideswell-stop',
-    start: [-79.15495, 43.79752],
-    end: [-79.15472, 43.79734],
-    shirtColorHex: 0x0284c7,
-    cycleSec: 18,
-    phaseOffset: 0.48,
-  },
-  {
-    // Durness Ave Residential Walker (sidewalk/crosswalk)
-    id: 'ped-durness',
-    start: [-79.15425, 43.79982],
-    end: [-79.15365, 43.79988],
-    shirtColorHex: 0x16a34a,
-    cycleSec: 22,
-    phaseOffset: 0.72,
-  },
-  {
-    // Sheppard Ave E & Kingston Rd Crosswalk Pedestrian
-    id: 'ped-sheppard-kingston',
-    start: [-79.14635, 43.79914],
-    end: [-79.14605, 43.79886],
-    shirtColorHex: 0xd97706,
-    cycleSec: 15,
-    phaseOffset: 0.3,
-  },
+const PED_STYLES: readonly {
+  readonly shirtColorHex: number
+  readonly heightScale: number
+  readonly cycleSec: number
+  readonly phaseOffset: number
+}[] = [
+  { shirtColorHex: 0xdc2626, heightScale: 0.94, cycleSec: 15, phaseOffset: 0.14 },
+  { shirtColorHex: 0x0284c7, heightScale: 1.02, cycleSec: 17, phaseOffset: 0.48 },
+  { shirtColorHex: 0x15803d, heightScale: 0.89, cycleSec: 16, phaseOffset: 0.72 },
+  { shirtColorHex: 0xd97706, heightScale: 0.98, cycleSec: 19, phaseOffset: 0.28 },
+  { shirtColorHex: 0x7c3aed, heightScale: 0.92, cycleSec: 21, phaseOffset: 0.61 },
+  { shirtColorHex: 0x0f766e, heightScale: 1.04, cycleSec: 18, phaseOffset: 0.84 },
 ]
+
+/**
+ * Derive EVERY crosswalk pedestrian path directly from the exact painted zebra crosswalks in
+ * `computeRouteRoadFurniture()`, guaranteeing 100% curb-to-curb crossing with ZERO lawn/yard walkers!
+ */
+let cachedCrosswalkSpecs: readonly CrosswalkSpec[] | null = null
+function getCrosswalkSpecs(): readonly CrosswalkSpec[] {
+  if (cachedCrosswalkSpecs) return cachedCrosswalkSpecs
+  const furniture = computeRouteRoadFurniture()
+  const targetIds = [
+    'cw-plaza-exit',
+    'cw-rylander-tideswell',
+    'cw-durness-durnford',
+    'cw-durnford-sheppard',
+    'cw-sheppard-kingston',
+    'cw-kingston-rylander',
+  ]
+  const out: CrosswalkSpec[] = []
+  for (let i = 0; i < targetIds.length; i++) {
+    const cw = furniture.crosswalks.find((c) => c.id === targetIds[i])
+    if (!cw) continue
+    const halfSpan = cw.roadWidth / 2 + 0.85
+    const style = PED_STYLES[i % PED_STYLES.length]
+    out.push({
+      id: `ped-${cw.id.replace(/^cw-/, '')}`,
+      start: offsetLateral(cw.coord, cw.bearingDeg, -halfSpan),
+      end: offsetLateral(cw.coord, cw.bearingDeg, halfSpan),
+      shirtColorHex: style.shirtColorHex,
+      heightScale: style.heightScale,
+      cycleSec: style.cycleSec,
+      phaseOffset: style.phaseOffset,
+    })
+  }
+  cachedCrosswalkSpecs = out
+  return out
+}
 
 const STREET_PROPS: readonly StreetProp[] = [
   {
@@ -449,8 +463,8 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
         }
       }
 
-      // 3. Animated 3D Pedestrians walking across Port Union crosswalks
-      const pedestrians: PedestrianActor[] = CROSSWALKS.map((cw) => {
+      // 3. Animated 3D Pedestrians walking strictly curb-to-curb across Port Union crosswalks
+      const pedestrians: PedestrianActor[] = getCrosswalkSpecs().map((cw) => {
         const cyclePos = (((elapsedSec / cw.cycleSec + cw.phaseOffset) % 1) + 1) % 1
         // Smooth ping-pong crossing with brief curb pause
         const goingForward = cyclePos < 0.5
@@ -468,6 +482,7 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
           bearing: brg,
           walkPhase: elapsedSec * 6.5,
           shirtColorHex: cw.shirtColorHex,
+          heightScale: cw.heightScale,
           isCrossing,
         }
       })

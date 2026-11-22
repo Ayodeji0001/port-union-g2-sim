@@ -3,16 +3,19 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { PORT_UNION_BUILDINGS, PORT_UNION_ROADS } from '$lib/data/portUnionWorld'
 import type { CoordTuple, G2Route } from '$lib/domain/schema'
 import {
+  computeRoadSlopePitchRad,
   computeRouteRoadFurniture,
+  computeSafeFireHydrantPlacements,
   computeSafeStreetLampPlacements,
   computeSafeTreePlacements,
   getElevationAtXZ,
+  getKingstonTtcBusShelterPlacement,
   getPlazaDrivewayPoints,
   lngLatToWorldXZ,
   PLAZA_DRIVEWAY_WIDTH_M,
 } from './worldLayout'
 
-export { getElevationAtXZ, lngLatToWorldXZ }
+export { computeRoadSlopePitchRad, getElevationAtXZ, lngLatToWorldXZ }
 
 function loadTiledTexture(
   loader: THREE.TextureLoader,
@@ -977,17 +980,29 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
   const tanBrickMat = makeFacadeMat('tan-brick', 0.085, 0.125, true, true)
   const slateMat = makeFacadeMat('slate-siding', 0.08, 0.12, false, true)
   const plazaMat = makeFacadeMat('plaza', 0.06, 0.195, false, false)
-  const roofMat = new THREE.MeshStandardMaterial({
+  const roofCharcoalMat = new THREE.MeshStandardMaterial({
     color: 0x2f3540,
     roughness: 0.92,
     metalness: 0.04,
+  })
+  const roofBrownMat = new THREE.MeshStandardMaterial({
+    color: 0x453a34,
+    roughness: 0.93,
+    metalness: 0.03,
+  })
+  const roofSlateMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4450,
+    roughness: 0.9,
+    metalness: 0.05,
   })
 
   const redBrickGeos: THREE.BufferGeometry[] = []
   const tanBrickGeos: THREE.BufferGeometry[] = []
   const slateGeos: THREE.BufferGeometry[] = []
   const plazaGeos: THREE.BufferGeometry[] = []
-  const roofGeos: THREE.BufferGeometry[] = []
+  const roofCharcoalGeos: THREE.BufferGeometry[] = []
+  const roofBrownGeos: THREE.BufferGeometry[] = []
+  const roofSlateGeos: THREE.BufferGeometry[] = []
 
   for (let bIdx = 0; bIdx < PORT_UNION_BUILDINGS.length; bIdx++) {
     const b = PORT_UNION_BUILDINGS[bIdx]
@@ -1002,33 +1017,35 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     const cx = b.ring[0][0]
     const cz = b.ring[0][1]
     const baseY = getElevationAtXZ(cx, cz)
+    // Natural Scarborough suburban height variation (+/- 0.75m on houses)
+    const height = b.kind === 'plaza' ? b.height : b.height + (((bIdx * 13) % 7) - 3) * 0.25
 
     const extrude = new THREE.ExtrudeGeometry(shape, {
-      depth: b.height,
+      depth: height,
       bevelEnabled: false,
     })
     extrude.rotateX(-Math.PI / 2)
     extrude.translate(0, baseY, 0)
 
-    // Keep wall bucket clean & add dark sloped shingle roof cap on residential houses!
     if (b.kind === 'plaza') {
       plazaGeos.push(extrude)
       const cap = new THREE.ShapeGeometry(shape)
       cap.rotateX(-Math.PI / 2)
-      cap.translate(0, baseY + b.height + 0.06, 0)
-      roofGeos.push(cap)
+      cap.translate(0, baseY + height + 0.06, 0)
+      roofCharcoalGeos.push(cap)
     } else {
       const bucket = bIdx % 3 === 0 ? redBrickGeos : bIdx % 3 === 1 ? tanBrickGeos : slateGeos
       bucket.push(extrude)
 
-      // Clean modern dark charcoal roof cap + parapet trim (never flares outward on clockwise OSM rings!)
       const roofCap = new THREE.ExtrudeGeometry(shape, {
         depth: 0.45,
         bevelEnabled: false,
       })
       roofCap.rotateX(-Math.PI / 2)
-      roofCap.translate(0, baseY + b.height + 0.02, 0)
-      roofGeos.push(roofCap)
+      roofCap.translate(0, baseY + height + 0.02, 0)
+      const rBucket =
+        bIdx % 3 === 0 ? roofCharcoalGeos : bIdx % 3 === 1 ? roofBrownGeos : roofSlateGeos
+      rBucket.push(roofCap)
     }
   }
 
@@ -1048,7 +1065,9 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
   addMergedBuildingMesh(tanBrickGeos, tanBrickMat, true)
   addMergedBuildingMesh(slateGeos, slateMat, true)
   addMergedBuildingMesh(plazaGeos, plazaMat, true)
-  addMergedBuildingMesh(roofGeos, roofMat, true)
+  addMergedBuildingMesh(roofCharcoalGeos, roofCharcoalMat, true)
+  addMergedBuildingMesh(roofBrownGeos, roofBrownMat, true)
+  addMergedBuildingMesh(roofSlateGeos, roofSlateMat, true)
 
   // Architectural "DriveTest · Toronto Port Union · 91 Rylander Blvd" Fascia Signboard mounted flush outside North Plaza wall!
   const dtSignMat = new THREE.MeshStandardMaterial({
@@ -1061,6 +1080,79 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
   dtSignMesh.rotation.y = 0.281
   dtSignMesh.castShadow = true
   root.add(dtSignMesh)
+
+  // 6b. Iconic Scarborough Red Fire Hydrants along curbs (1 InstancedMesh draw call!)
+  const hydrants = computeSafeFireHydrantPlacements()
+  if (hydrants.length > 0) {
+    const hydBody = new THREE.CylinderGeometry(0.14, 0.16, 0.78, 8)
+    hydBody.translate(0, 0.39, 0)
+    const hydCap = new THREE.SphereGeometry(0.15, 8, 6)
+    hydCap.translate(0, 0.78, 0)
+    const hydNozzle = new THREE.CylinderGeometry(0.055, 0.055, 0.36, 6)
+    hydNozzle.rotateZ(Math.PI / 2)
+    hydNozzle.translate(0, 0.54, 0)
+    const hydGeo = safeMerge([hydBody, hydCap, hydNozzle])
+    if (hydGeo) {
+      const hydMat = new THREE.MeshStandardMaterial({
+        color: 0xc81e1e,
+        roughness: 0.42,
+        metalness: 0.25,
+      })
+      const hydInst = new THREE.InstancedMesh(hydGeo, hydMat, hydrants.length)
+      hydInst.castShadow = true
+      const hDummy = new THREE.Object3D()
+      for (let i = 0; i < hydrants.length; i++) {
+        const [hx, hz] = hydrants[i]
+        hDummy.position.set(hx, getElevationAtXZ(hx, hz), hz)
+        hDummy.rotation.set(0, (i * 1.1) % Math.PI, 0)
+        hDummy.scale.set(1, 1, 1)
+        hDummy.updateMatrix()
+        hydInst.setMatrixAt(i, hDummy.matrix)
+      }
+      root.add(hydInst)
+    }
+  }
+
+  // 6c. Glass-and-Steel Toronto TTC Bus Shelter on Kingston Rd (where TTC 86 Bus pauses!)
+  const shelter = getKingstonTtcBusShelterPlacement()
+  const shelterGroup = new THREE.Group()
+  shelterGroup.position.set(shelter.x, getElevationAtXZ(shelter.x, shelter.z), shelter.z)
+  shelterGroup.rotation.y = -(shelter.bearingDeg * Math.PI) / 180
+  const frameMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    metalness: 0.65,
+    roughness: 0.32,
+  })
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x94a3b8,
+    transparent: true,
+    opacity: 0.36,
+    roughness: 0.08,
+    metalness: 0.15,
+  })
+  const ttcRedMat = new THREE.MeshStandardMaterial({ color: 0xc81e24, roughness: 0.35 })
+  const roofMesh = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.14, 4.2), frameMat)
+  roofMesh.position.set(0, 2.55, 0)
+  roofMesh.castShadow = true
+  shelterGroup.add(roofMesh)
+  const fascia = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.22, 4.24), ttcRedMat)
+  fascia.position.set(0, 2.66, 0)
+  shelterGroup.add(fascia)
+  const backGlass = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.25, 3.8), glassMat)
+  backGlass.position.set(0.75, 1.25, 0)
+  shelterGroup.add(backGlass)
+  for (const pz of [-1.95, 1.95]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.55, 0.1), frameMat)
+    post.position.set(0.75, 1.275, pz)
+    shelterGroup.add(post)
+    const frontPost = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.55, 0.1), frameMat)
+    frontPost.position.set(-0.75, 1.275, pz)
+    shelterGroup.add(frontPost)
+  }
+  const bench = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.08, 2.6), frameMat)
+  bench.position.set(0.42, 0.48, 0)
+  shelterGroup.add(bench)
+  root.add(shelterGroup)
 
   // 7. Photorealistic Multi-Lobe Organic Ontario Boulevard Trees (strictly clear of ALL roads, sidewalks & driveways!)
   const treeCoords = computeSafeTreePlacements()
