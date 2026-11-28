@@ -74,7 +74,7 @@
   // Default to Tesla v12 Split-Screen (Left FSD 3D Driving Visualization + Right Clean Vector Navigation Map)
   let layoutMode = $state<CockpitLayout>('split')
   let fsdCameraStyle = $state<DriveCameraStyle>('chase')
-  let playerVehicle = $state<PlayerVehicleId>('coupe')
+  let playerVehicle = $state<PlayerVehicleId>('tesla')
   let cameraMode = $state<CameraMode>('3d-nav')
   let mapTheme = $state<MapTheme>('day')
   let cameraLocked = $state(true)
@@ -292,7 +292,7 @@
   }
 
   function cycleVehicle() {
-    const cars: PlayerVehicleId[] = ['coupe', 'tesla', 'hatchback']
+    const cars: PlayerVehicleId[] = ['tesla', 'coupe', 'hatchback']
     playerVehicle = cars[(cars.indexOf(playerVehicle) + 1) % cars.length]
   }
 

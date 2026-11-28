@@ -198,48 +198,19 @@ describe('Port Union 3D World Geometric Invariants (Zero Collisions & Exact Alig
     expect(getElevationAtXZ(vandorfMid[0], vandorfMid[1])).toBe(0)
   })
 
-  it('keeps EVERY crosswalk pedestrian strictly curb-to-curb ON an actual painted crosswalk with varied outfits & heights', () => {
-    const furniture = computeRouteRoadFurniture()
-    const seenColors = new Set<number>()
-    const seenHeights = new Set<number>()
+  it('spawns rich surrounding Port Union traffic (>= 16 vehicles) and keeps pedestrians cleanly disabled', () => {
+    const world = Effect.runSync(
+      Effect.gen(function* () {
+        const tw = yield* TrafficWorld
+        return yield* tw.computeWorld(routeA, idxA, 12, 1200)
+      }).pipe(Effect.provide(TrafficWorldLive)),
+    )
 
-    for (let t = 0; t <= 24; t += 2) {
-      const world = Effect.runSync(
-        Effect.gen(function* () {
-          const tw = yield* TrafficWorld
-          return yield* tw.computeWorld(routeA, idxA, t, 0)
-        }).pipe(Effect.provide(TrafficWorldLive)),
-      )
-
-      expect(world.pedestrians.length).toBeGreaterThanOrEqual(5)
-      for (const ped of world.pedestrians) {
-        seenColors.add(ped.shirtColorHex)
-        seenHeights.add(ped.heightScale)
-        const [px, pz] = lngLatToWorldXZ(ped.position)
-
-        // Must belong to one of our actual painted crosswalks: <= 0.8m along-road offset & strictly within curb-to-curb span!
-        let onSomeCrosswalk = false
-        for (const cw of furniture.crosswalks) {
-          const rad = (cw.bearingDeg * Math.PI) / 180
-          const fwdX = Math.sin(rad)
-          const fwdZ = -Math.cos(rad)
-          const rightX = Math.cos(rad)
-          const rightZ = Math.sin(rad)
-          const dx = px - cw.x
-          const dz = pz - cw.z
-          const along = Math.abs(dx * fwdX + dz * fwdZ)
-          const across = Math.abs(dx * rightX + dz * rightZ)
-          if (along <= 0.85 && across <= cw.roadWidth / 2 + 1.25) {
-            onSomeCrosswalk = true
-            break
-          }
-        }
-        expect(onSomeCrosswalk).toBe(true)
-      }
-    }
-
-    expect(seenColors.size).toBeGreaterThanOrEqual(4)
-    expect(seenHeights.size).toBeGreaterThanOrEqual(3)
+    expect(world.pedestrians).toEqual([])
+    expect(world.traffic.length).toBeGreaterThanOrEqual(16)
+    expect(world.traffic.some((t) => t.kind === 'ttc-bus')).toBe(true)
+    expect(world.traffic.some((t) => t.kind === 'suv')).toBe(true)
+    expect(world.traffic.some((t) => t.kind === 'sedan')).toBe(true)
   })
 
   it('computes accurate uphill/downhill slope pitch on Durness Ave and 0 pitch on flat streets', () => {

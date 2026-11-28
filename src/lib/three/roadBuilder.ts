@@ -392,7 +392,7 @@ export interface BuiltWorldHandles {
   readonly streetLampBulbMat: THREE.MeshBasicMaterial
   readonly applyFsdTheme: (isDark: boolean) => void
   readonly setRoutePolyline: (route: G2Route, rightLanePoints: readonly CoordTuple[]) => void
-  readonly updateAheadGuidance: (playerDistM: number) => void
+  readonly updateAheadGuidance: (playerDistM: number, playerX?: number, playerZ?: number) => void
 }
 
 export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
@@ -517,18 +517,33 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     root.add(m)
   }
 
-  // 4. Crisp Yellow DriveTest Parking Stalls framing (0,0)
+  // 4. Crisp Yellow DriveTest Parking Stalls aligned to exact departure heading (~342 deg) around (0,0)!
+  const drivePts = getPlazaDrivewayPoints()
+  const depDx = drivePts[2][0] - drivePts[1][0]
+  const depDz = drivePts[2][1] - drivePts[1][1]
+  // Align parking bay lines parallel to the hero Tesla's starting vector so Bay #1 frames (0,0) squarely!
+  const bayYaw = Math.atan2(-depDx, -depDz)
+  const bayQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), bayYaw)
+  const bayMat = new THREE.Matrix4().compose(
+    new THREE.Vector3(0, 0, 0),
+    bayQuat,
+    new THREE.Vector3(1, 1, 1),
+  )
+
+  // Shift grid by +1.35m right (hero Tesla start lane offset) so Bay #1 frames the Tesla dead-center with ZERO line under the car!
   const yellowGeos: THREE.BufferGeometry[] = []
-  for (let i = -5; i <= 6; i++) {
-    const lineX = -1.65 + i * 3.3
-    const g = new THREE.PlaneGeometry(0.14, 5.6)
+  for (let i = -4; i <= 5; i++) {
+    const lineX = -0.3 + i * 3.3
+    const g = new THREE.PlaneGeometry(0.14, 5.4)
     g.rotateX(-Math.PI / 2)
-    g.translate(lineX, 0.042, 0.4)
+    g.translate(lineX, 0.042, 0.2)
+    g.applyMatrix4(bayMat)
     yellowGeos.push(g)
   }
-  const bayBackLine = new THREE.PlaneGeometry(36.4, 0.16)
+  const bayBackLine = new THREE.PlaneGeometry(29.8, 0.16)
   bayBackLine.rotateX(-Math.PI / 2)
-  bayBackLine.translate(0, 0.042, 3.2)
+  bayBackLine.translate(1.35, 0.042, 2.9)
+  bayBackLine.applyMatrix4(bayMat)
   yellowGeos.push(bayBackLine)
 
   for (let i = 0; i < 8; i++) {
@@ -620,22 +635,27 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     root.add(mesh)
   }
 
-  // 6. Subtle Translucent Ghosted Architectural Port Union Building Volumes (Pure Tesla FSD Style!)
+  // 6. Crisp Frosted Architectural Port Union Building Volumes + Subtle 3D Edge Outlines (Pure Tesla FSD!)
   const ghostBuildingMat = new THREE.MeshStandardMaterial({
-    color: initPalette.buildingHex,
-    roughness: 0.9,
-    metalness: 0.02,
-    transparent: true,
-    opacity: initPalette.buildingOpacity,
-    depthWrite: false,
-  })
-  const ghostPlazaMat = new THREE.MeshStandardMaterial({
     color: initPalette.buildingHex,
     roughness: 0.88,
     metalness: 0.04,
     transparent: true,
-    opacity: Math.min(0.5, initPalette.buildingOpacity + 0.08),
-    depthWrite: false,
+    opacity: initPalette.buildingOpacity,
+    depthWrite: true,
+  })
+  const ghostPlazaMat = new THREE.MeshStandardMaterial({
+    color: initPalette.buildingHex,
+    roughness: 0.86,
+    metalness: 0.05,
+    transparent: true,
+    opacity: Math.min(0.76, initPalette.buildingOpacity + 0.1),
+    depthWrite: true,
+  })
+  const buildingEdgeMat = new THREE.LineBasicMaterial({
+    color: initPalette.buildingEdgeHex,
+    transparent: true,
+    opacity: 0.42,
   })
 
   const residentialGeos: THREE.BufferGeometry[] = []
@@ -654,8 +674,7 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     const cx = b.ring[0][0]
     const cz = b.ring[0][1]
     const baseY = getElevationAtXZ(cx, cz)
-    // Subtle low-profile Tesla architectural volumes so horizon sightlines stay ultra-clean
-    const height = b.kind === 'plaza' ? Math.min(5.2, b.height) : Math.min(4.8, b.height * 0.72)
+    const height = b.kind === 'plaza' ? Math.min(5.2, b.height) : Math.min(5.0, b.height * 0.78)
 
     const extrude = new THREE.ExtrudeGeometry(shape, {
       depth: height,
@@ -671,10 +690,14 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
   const mergedRes = safeMerge(residentialGeos)
   if (mergedRes) {
     root.add(new THREE.Mesh(mergedRes, ghostBuildingMat))
+    const edges = new THREE.EdgesGeometry(mergedRes, 25)
+    root.add(new THREE.LineSegments(edges, buildingEdgeMat))
   }
   const mergedPlaza = safeMerge(plazaGeos)
   if (mergedPlaza) {
     root.add(new THREE.Mesh(mergedPlaza, ghostPlazaMat))
+    const plazaEdges = new THREE.EdgesGeometry(mergedPlaza, 25)
+    root.add(new THREE.LineSegments(plazaEdges, buildingEdgeMat))
   }
 
   // Minimalist Architectural "DriveTest · Toronto Port Union · 91 Rylander Blvd" Fascia Signboard
@@ -907,11 +930,11 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     root.add(lg)
   }
 
-  // 9. Signature Tesla FSD Electric-Blue Predictive Trajectory Ribbon (Next 95m Ahead)
+  // 9. Signature Tesla FSD Electric-Blue Predictive Trajectory Ribbon (Flows directly from car nose!)
   const guidanceMat = new THREE.MeshBasicMaterial({
     map: createTeslaFsdPathTexture(),
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.9,
     depthWrite: false,
     side: THREE.DoubleSide,
   })
@@ -919,6 +942,24 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
   let cachedXZ: [number, number][] = []
   let cachedCumDist: number[] = []
   let lastBuiltDistM = -999
+
+  function sampleCachedXZAt(distM: number): [number, number] {
+    if (cachedXZ.length === 0) return [0, 0]
+    if (distM <= 0) return cachedXZ[0]
+    const lastIdx = cachedXZ.length - 1
+    if (distM >= cachedCumDist[lastIdx]) return cachedXZ[lastIdx]
+    for (let i = 1; i < cachedCumDist.length; i++) {
+      if (cachedCumDist[i] >= distM) {
+        const segLen = Math.max(0.001, cachedCumDist[i] - cachedCumDist[i - 1])
+        const t = (distM - cachedCumDist[i - 1]) / segLen
+        return [
+          cachedXZ[i - 1][0] + (cachedXZ[i][0] - cachedXZ[i - 1][0]) * t,
+          cachedXZ[i - 1][1] + (cachedXZ[i][1] - cachedXZ[i - 1][1]) * t,
+        ]
+      }
+    }
+    return cachedXZ[lastIdx]
+  }
 
   function setRoutePolyline(_route: G2Route, rightLanePoints: readonly CoordTuple[]) {
     cachedXZ = rightLanePoints.map(lngLatToWorldXZ)
@@ -932,8 +973,35 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     updateAheadGuidance(0)
   }
 
-  function updateAheadGuidance(playerDistM: number) {
-    if (Math.abs(playerDistM - lastBuiltDistM) < 5 && guidanceMesh) return
+  function findClosestPolylineDist(approxDistM: number, px: number, pz: number): number {
+    let bestD = approxDistM
+    let bestSq = Number.POSITIVE_INFINITY
+    const minSearch = Math.max(0, approxDistM - 90)
+    const maxSearch = approxDistM + 90
+    for (let i = 1; i < cachedXZ.length; i++) {
+      const d0 = cachedCumDist[i - 1]
+      const d1 = cachedCumDist[i]
+      if (d1 < minSearch || d0 > maxSearch) continue
+      const [x0, z0] = cachedXZ[i - 1]
+      const [x1, z1] = cachedXZ[i]
+      const dx = x1 - x0
+      const dz = z1 - z0
+      const l2 = dx * dx + dz * dz
+      const t = l2 < 1e-6 ? 0 : Math.max(0, Math.min(1, ((px - x0) * dx + (pz - z0) * dz) / l2))
+      const qx = x0 + dx * t
+      const qz = z0 + dz * t
+      const sq = (px - qx) * (px - qx) + (pz - qz) * (pz - qz)
+      if (sq < bestSq) {
+        bestSq = sq
+        bestD = d0 + (d1 - d0) * t
+      }
+    }
+    return bestD
+  }
+
+  function updateAheadGuidance(playerDistM: number, playerX?: number, playerZ?: number) {
+    // Rebuild smoothly every >= 1.5m so the Tesla Blue ribbon stays seamlessly anchored to the front bumper!
+    if (Math.abs(playerDistM - lastBuiltDistM) < 1.5 && guidanceMesh) return
     lastBuiltDistM = playerDistM
 
     if (guidanceMesh) {
@@ -943,22 +1011,23 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     }
     if (cachedXZ.length < 2) return
 
-    const startM = Math.max(0, playerDistM + 2.4)
-    const endM = startM + 95
-    const slicePts: [number, number][] = []
+    const totalLen = cachedCumDist[cachedCumDist.length - 1]
+    const anchorDist =
+      playerX !== undefined && playerZ !== undefined
+        ? findClosestPolylineDist(playerDistM, playerX, playerZ)
+        : playerDistM
+    const startM = Math.max(0, anchorDist + 1.8)
+    const endM = Math.min(totalLen, startM + 72)
+    if (endM - startM < 2) return
 
-    for (let i = 0; i < cachedXZ.length; i++) {
-      const d = cachedCumDist[i]
-      if (d >= startM && d <= endM) {
-        slicePts.push(cachedXZ[i])
-      } else if (d > endM && slicePts.length > 0) {
-        slicePts.push(cachedXZ[i])
-        break
-      }
+    const slicePts: [number, number][] = []
+    for (let d = startM; d < endM; d += 3) {
+      slicePts.push(sampleCachedXZAt(d))
     }
+    slicePts.push(sampleCachedXZAt(endM))
 
     if (slicePts.length < 2) return
-    const geo = buildRoadRibbonGeometry(slicePts, 1.8, 0.068, 6.5)
+    const geo = buildRoadRibbonGeometry(slicePts, 1.55, 0.068, 6.0)
     if (geo) {
       guidanceMesh = new THREE.Mesh(geo, guidanceMat)
       root.add(guidanceMesh)
@@ -973,7 +1042,8 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     ghostBuildingMat.color.setHex(p.buildingHex)
     ghostBuildingMat.opacity = p.buildingOpacity
     ghostPlazaMat.color.setHex(p.buildingHex)
-    ghostPlazaMat.opacity = Math.min(0.5, p.buildingOpacity + 0.08)
+    ghostPlazaMat.opacity = Math.min(0.76, p.buildingOpacity + 0.1)
+    buildingEdgeMat.color.setHex(p.buildingEdgeHex)
     poleMat.color.setHex(p.poleHex)
     streetLampBulbMat.color.setHex(p.lampBulbHex)
   }

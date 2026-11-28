@@ -31,13 +31,13 @@
 </script>
 
 <!-- Integrated Tesla v12 Driving Visualization Telemetry Header (Top of FSD Pane) -->
-<div class="pointer-events-none absolute inset-x-0 top-0 z-20 p-3 sm:p-4 flex flex-col gap-2">
+<div class="pointer-events-none absolute inset-x-0 top-0 z-20 p-2.5 sm:p-4 flex flex-col gap-1.5 sm:gap-2">
   <div class="flex items-start justify-between gap-2">
     <!-- Left: Horizontal P R N D + Large SF Speedometer + Street -->
     <div class="flex flex-col">
       <div
-        class={`flex items-center gap-2 text-[11px] font-extrabold tracking-widest mb-0.5 ${
-          isDark ? 'text-white/28' : 'text-slate-900/30'
+        class={`flex items-center gap-2 text-[10.5px] sm:text-[11px] font-extrabold tracking-widest mb-0.5 ${
+          isDark ? 'text-white/28' : 'text-slate-900/35'
         }`}
       >
         {#each ['P', 'R', 'N', 'D'] as g}
@@ -56,7 +56,7 @@
       <div class="flex items-baseline gap-1.5">
         <span
           data-testid="live-speed"
-          class={`text-[44px] sm:text-[54px] font-semibold font-mono-num leading-[0.94] tracking-tight ${
+          class={`text-[38px] sm:text-[52px] font-semibold font-mono-num leading-[0.94] tracking-tight ${
             isDark ? 'text-white' : 'text-slate-950'
           }`}
         >
