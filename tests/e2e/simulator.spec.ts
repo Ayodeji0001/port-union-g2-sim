@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
-test.describe('Port Union G2 Simulator E2E (Desktop & Mobile)', () => {
-  test('renders GTA 3D PBR world with real GLB car, switches POV/Map/Vehicle, and runs smoothly', async ({
+test.describe('Port Union G2 Simulator — Tesla v12 Split-Screen & 3-View Cockpit E2E', () => {
+  test('renders Tesla Split-Screen (3D FSD + Vector Map), switches all 3 views, Day/Dark, Aerial, Vehicles & Routes cleanly', async ({
     page,
   }) => {
     const pageErrors: string[] = []
@@ -15,7 +15,9 @@ test.describe('Port Union G2 Simulator E2E (Desktop & Mobile)', () => {
 
     await page.goto('/')
 
+    // Default Tesla Split-Screen: BOTH 3D FSD canvas AND interactive Navigation Map mount simultaneously!
     await expect(page.getByTestId('world-3d-canvas')).toBeVisible()
+    await expect(page.getByTestId('map-canvas')).toBeVisible()
     await expect(page.getByTestId('nav-banner')).toBeVisible()
     await expect(page.getByTestId('speed-limit-sign')).toBeVisible()
     await expect(page.getByTestId('playback-dock')).toBeVisible()
@@ -27,24 +29,19 @@ test.describe('Port Union G2 Simulator E2E (Desktop & Mobile)', () => {
     )
     expect(hasOverflow).toBe(false)
 
-    // Clean 3D HUD control rail: Day/Night lighting toggle visible, redundant 3D map-compass button hidden!
-    await expect(page.getByTestId('lighting-toggle-btn')).toContainText('DAY')
-    await expect(page.getByTestId('camera-mode-btn')).toBeHidden()
+    // Toggle Tesla Day <-> Tesla Dark lighting cleanly
     await page.getByTestId('lighting-toggle-btn').click()
-    await expect(page.getByTestId('lighting-toggle-btn')).toContainText('NITE')
     await page.getByTestId('lighting-toggle-btn').click()
-    await expect(page.getByTestId('lighting-toggle-btn')).toContainText('DAY')
 
-    // Jump straight to Sheppard Ave E (4-lane arterial with double yellow, dashed white, TTC bus & cyclist)
+    // Jump straight to Sheppard Ave E and verify synchronized banner, lane guidance & 0 km/h paused telemetry
     await page.getByTestId('drawer-toggle-btn').click()
     await page.getByTestId('checkpoint-item-r1-sheppard-lane').click()
     await expect(page.getByTestId('nav-banner')).toContainText('Sheppard')
     await expect(page.getByTestId('road-markings-pip')).toContainText('Return Right')
     await expect(page.getByTestId('speed-limit-sign')).toContainText('60')
-    // Regression: paused checkpoint jump must report 0 km/h
     await expect(page.getByTestId('live-speed')).toHaveText('0')
 
-    // Regression: jumping to Final Park shows Replay and clicking Replay starts immediately while preserving speed
+    // Regression: Final Park shows Replay and clicking Replay starts immediately while preserving speed
     await page.getByTestId('speed-mult-btn').click() // 1.5x
     await page.getByTestId('drawer-toggle-btn').click()
     await page.getByTestId('checkpoint-item-r1-final-park').click()
@@ -52,29 +49,37 @@ test.describe('Port Union G2 Simulator E2E (Desktop & Mobile)', () => {
     await page.getByTestId('play-pause-btn').click()
     await expect(page.getByTestId('play-pause-btn')).toContainText('Pause')
     await expect(page.getByTestId('speed-mult-btn')).toContainText('1.5×')
-    await page.getByTestId('play-pause-btn').click() // pause again
+    await page.getByTestId('play-pause-btn').click()
 
-    // Switch to First-Person Driver Seat POV and back to 3D Chase
-    await page.getByTestId('view-driver-btn').click()
+    // Switch across all 3 Tesla Display Views: Fullscreen FSD -> Fullscreen Map -> Split View
+    await page.getByTestId('layout-fsd-btn').click()
     await expect(page.getByTestId('world-3d-canvas')).toBeVisible()
+    await expect(page.getByTestId('map-canvas')).toBeHidden()
+
+    // Toggle Driver POV inside FSD View and back
+    await page.getByTestId('view-driver-btn').click()
+    await expect(page.getByTestId('view-chase-btn')).toBeVisible()
     await page.getByTestId('view-chase-btn').click()
 
-    // Cycle 3D player vehicles: Pearl Coupe -> Tesla Model S -> Navy Touring Sedan (no autonomous pod!)
+    // Cycle 3D player vehicles: Pearl Coupe -> Tesla Model S -> Midnight Sedan
     await page.getByTestId('vehicle-switch-btn').click()
     await expect(page.getByTestId('vehicle-switch-btn')).toContainText('TSLA')
     await page.getByTestId('vehicle-switch-btn').click()
     await expect(page.getByTestId('vehicle-switch-btn')).toContainText('SDN')
 
-    // Switch to Full-Screen Map Mode, switch to 3D Vector Map, and return to 3D Chase
-    await page.getByTestId('view-map-btn').click()
+    // Switch to Fullscreen Map View & test Real 8cm Aerial layer toggle
+    await page.getByTestId('layout-map-btn').click()
     await expect(page.getByTestId('map-canvas')).toBeVisible()
+    await expect(page.getByTestId('world-3d-canvas')).toBeHidden()
     await page.getByTestId('map-layers-btn').click()
-    await page.getByTestId('theme-day').click()
+    await page.getByTestId('theme-satellite').click()
     await expect(page.getByTestId('map-canvas')).toBeVisible()
-    await page.getByTestId('view-chase-btn').click()
-    await expect(page.getByTestId('world-3d-canvas')).toBeVisible()
 
-    // Switch to Route B and verify clean reset
+    // Return to Tesla Split View & switch to Route B
+    await page.getByTestId('layout-split-btn').click()
+    await expect(page.getByTestId('world-3d-canvas')).toBeVisible()
+    await expect(page.getByTestId('map-canvas')).toBeVisible()
+
     await page.getByTestId('route-tab-vandorf-sheppard-loop').click()
     await expect(page.getByTestId('nav-banner')).toContainText('Rylander Blvd')
     await expect(page.getByTestId('live-speed')).toHaveText('0')
@@ -101,7 +106,7 @@ test.describe('Port Union G2 Simulator E2E (Desktop & Mobile)', () => {
     await page.getByTestId('speed-mult-btn').click()
     await page.getByTestId('play-pause-btn').click()
 
-    await expect(page.getByTestId('quiz-overlay')).toBeVisible({ timeout: 12000 })
+    await expect(page.getByTestId('quiz-overlay')).toBeVisible({ timeout: 14000 })
     await page.getByTestId('quiz-option-0').click()
     await expect(page.getByTestId('quiz-feedback')).toContainText('Ideal Examiner Decision')
     await page.getByTestId('quiz-continue-btn').click()

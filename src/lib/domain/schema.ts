@@ -40,6 +40,9 @@ export type CameraMode = typeof CameraModeSchema.Type
 export const MapThemeSchema = Schema.Literal('day', 'satellite', 'night')
 export type MapTheme = typeof MapThemeSchema.Type
 
+export const CockpitLayoutSchema = Schema.Literal('split', 'fsd', 'map')
+export type CockpitLayout = typeof CockpitLayoutSchema.Type
+
 export const ManeuverGuideIdSchema = Schema.Literal(
   'parallel-park',
   'uphill-park',

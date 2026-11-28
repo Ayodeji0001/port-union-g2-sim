@@ -30,32 +30,40 @@
     playerVehicle,
   }: Props = $props()
 
+  let wrapperEl: HTMLDivElement | undefined = $state()
   let canvasEl: HTMLCanvasElement | undefined = $state()
   let engine: WorldEngineHandle | null = null
   let lastRenderMs = 0
   let lastRouteId = ''
   let glbReady = $state(false)
 
+  const isDark = $derived(mapTheme === 'night')
+
   onMount(() => {
-    if (!canvasEl) return
+    if (!canvasEl || !wrapperEl) return
     lastRouteId = route.id
     engine = createPortUnionWorldEngine(canvasEl, route, rightLaneRouteCoords, () => {
       glbReady = true
     })
 
-    const onResize = () => {
-      if (!canvasEl || !engine) return
-      engine.resize(canvasEl.clientWidth, canvasEl.clientHeight)
+    const syncSize = () => {
+      if (!wrapperEl || !engine) return
+      const w = wrapperEl.clientWidth
+      const h = wrapperEl.clientHeight
+      if (w > 0 && h > 0) engine.resize(w, h)
     }
-    window.addEventListener('resize', onResize)
-    onResize()
+
+    const ro = new ResizeObserver(syncSize)
+    ro.observe(wrapperEl)
+    window.addEventListener('resize', syncSize)
+    syncSize()
 
     return () => {
-      window.removeEventListener('resize', onResize)
+      ro.disconnect()
+      window.removeEventListener('resize', syncSize)
     }
   })
 
-  // Only rebuild route polyline when active route ID genuinely switches (never per-frame!)
   $effect(() => {
     const r = route
     const coords = rightLaneRouteCoords
@@ -87,13 +95,23 @@
   })
 </script>
 
-<div data-testid="world-3d-canvas" class="relative w-full h-full bg-slate-950">
+<div
+  bind:this={wrapperEl}
+  data-testid="world-3d-canvas"
+  class={`relative w-full h-full overflow-hidden transition-colors duration-300 ${
+    isDark ? 'bg-[#13171f]' : 'bg-[#e6ebf1]'
+  }`}
+>
   <canvas bind:this={canvasEl} class="block w-full h-full"></canvas>
   {#if !glbReady}
     <div
-      class="pointer-events-none absolute top-28 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full glass-dark text-[11px] font-semibold text-slate-200 border border-white/10"
+      class={`pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full text-[11px] font-semibold backdrop-blur-md border ${
+        isDark
+          ? 'bg-slate-900/75 text-slate-200 border-white/10'
+          : 'bg-white/80 text-slate-700 border-slate-900/10'
+      }`}
     >
-      Loading 3D vehicles &amp; HDRI sky…
+      Initializing 3D visualization…
     </div>
   {/if}
 </div>

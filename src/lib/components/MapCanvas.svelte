@@ -1,14 +1,15 @@
 <script lang="ts">
+  import { Compass, Layers, LocateFixed, Moon, Satellite, Sun } from 'lucide-svelte'
   import maplibregl from 'maplibre-gl'
   import { onDestroy, onMount } from 'svelte'
-  import { PORT_UNION_CENTER } from '$lib/data/routes'
   import type { CameraMode, G2Route, MapTheme } from '$lib/domain/schema'
-  import { type RouteIndex, lerpAngle } from '$lib/engine/geo'
+  import { lerpAngle, type RouteIndex } from '$lib/engine/geo'
   import type { SimFrame } from '$lib/engine/simulation'
   import type { WorldSnapshot } from '$lib/engine/traffic'
-  import { createPortUnion3DLayer, type ThreeSceneController } from '$lib/three/sceneLayer'
 
   interface Props {
+    routes: readonly G2Route[]
+    activeRouteId: string
     route: G2Route
     routeIndex: RouteIndex
     frame: SimFrame
@@ -16,11 +17,17 @@
     cameraMode: CameraMode
     mapTheme: MapTheme
     cameraLocked: boolean
+    onSelectRoute: (routeId: string) => void
+    onChangeTheme: (theme: MapTheme) => void
+    onCycleCamera: () => void
+    onRecenter: () => void
     onUserPan: () => void
     onSelectCheckpoint: (checkpointId: string) => void
   }
 
   let {
+    routes,
+    activeRouteId,
     route,
     routeIndex,
     frame,
@@ -28,6 +35,10 @@
     cameraMode,
     mapTheme,
     cameraLocked,
+    onSelectRoute,
+    onChangeTheme,
+    onCycleCamera,
+    onRecenter,
     onUserPan,
     onSelectCheckpoint,
   }: Props = $props()
@@ -35,12 +46,17 @@
   let mapContainer: HTMLDivElement | undefined = $state()
   let map: maplibregl.Map | null = null
   let mapReady = $state(false)
-  let threeController: ThreeSceneController | null = null
+  let layerMenuOpen = $state(false)
   let checkpointMarkers: maplibregl.Marker[] = []
+  let playerMarker: maplibregl.Marker | null = null
+  let playerChevronEl: HTMLDivElement | null = null
   let smoothedBearing = 0
   let currentThemeApplied: MapTheme | null = null
   let lastCameraUpdate = 0
   let lastCameraDistM = -999
+  let lastGeoSyncMs = 0
+
+  const isDarkMap = $derived(mapTheme !== 'day')
 
   const PORT_UNION_LABELS_GEOJSON: GeoJSON.FeatureCollection<GeoJSON.Point> = {
     type: 'FeatureCollection',
@@ -92,9 +108,27 @@
     return coords.map(([lon, lat]) => [lon, lat])
   }
 
+  function buildTrafficGeoJson(w: WorldSnapshot): GeoJSON.FeatureCollection<GeoJSON.Point> {
+    return {
+      type: 'FeatureCollection',
+      features: w.traffic.map((t) => ({
+        type: 'Feature',
+        properties: {
+          kind: t.kind,
+          isParked: t.isParked,
+        },
+        geometry: {
+          type: 'Point',
+          coordinates: [t.position[0], t.position[1]],
+        },
+      })),
+    }
+  }
+
   function getStyleSpec(theme: MapTheme): string | maplibregl.StyleSpecification {
     if (theme === 'day') {
-      return 'https://tiles.openfreemap.org/styles/liberty'
+      // Pure minimalist Tesla-style light silver-gray vector map!
+      return 'https://tiles.openfreemap.org/styles/positron'
     }
     if (theme === 'satellite') {
       return {
@@ -120,19 +154,12 @@
           },
         },
         layers: [
-          {
-            id: 'esri-instant-backdrop',
-            type: 'raster',
-            source: 'esriBackdrop',
-          },
+          { id: 'esri-instant-backdrop', type: 'raster', source: 'esriBackdrop' },
           {
             id: 'toronto-ortho-base',
             type: 'raster',
             source: 'torontoOrtho2025',
-            paint: {
-              'raster-saturation': 0.1,
-              'raster-contrast': 0.08,
-            },
+            paint: { 'raster-saturation': 0.08, 'raster-contrast': 0.06 },
           },
         ],
       }
@@ -160,16 +187,12 @@
     const imgData = ctx.getImageData(0, 0, size, size)
     m.addImage(
       'route-chevron',
-      {
-        width: size,
-        height: size,
-        data: new Uint8Array(imgData.data.buffer),
-      },
+      { width: size, height: size, data: new Uint8Array(imgData.data.buffer) },
       { pixelRatio: 2 },
     )
   }
 
-  function setupRouteAnd3DLayers(m: maplibregl.Map) {
+  function setupRouteAndTrafficLayers(m: maplibregl.Map) {
     addChevronImage(m)
 
     if (!m.getSource('route-completed')) {
@@ -192,6 +215,12 @@
         },
       })
     }
+    if (!m.getSource('live-traffic')) {
+      m.addSource('live-traffic', {
+        type: 'geojson',
+        data: buildTrafficGeoJson(world),
+      })
+    }
 
     if (!m.getLayer('route-completed-line')) {
       m.addLayer({
@@ -202,23 +231,7 @@
         paint: {
           'line-color': '#94a3b8',
           'line-width': 6,
-          'line-opacity': 0.4,
-        },
-      })
-    }
-
-    // Translucent glowing guidance ribbon so real Toronto road paint & crosswalks stay visible underneath!
-    if (!m.getLayer('route-remaining-glow')) {
-      m.addLayer({
-        id: 'route-remaining-glow',
-        type: 'line',
-        source: 'route-remaining',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: {
-          'line-color': '#38bdf8',
-          'line-width': 18,
-          'line-blur': 10,
-          'line-opacity': mapTheme === 'day' ? 0.2 : 0.36,
+          'line-opacity': 0.45,
         },
       })
     }
@@ -230,9 +243,9 @@
         source: 'route-remaining',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
-          'line-color': mapTheme === 'satellite' ? 'rgba(255,255,255,0.72)' : '#1d4ed8',
-          'line-width': mapTheme === 'satellite' ? 10 : 12,
-          'line-opacity': mapTheme === 'satellite' ? 0.65 : 0.9,
+          'line-color': mapTheme === 'day' ? '#ffffff' : '#1e3a8a',
+          'line-width': 11,
+          'line-opacity': 0.85,
         },
       })
     }
@@ -245,8 +258,8 @@
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
           'line-color': '#2563eb',
-          'line-width': mapTheme === 'satellite' ? 6.5 : 8,
-          'line-opacity': mapTheme === 'satellite' ? 0.68 : 0.92,
+          'line-width': 7,
+          'line-opacity': 0.94,
         },
       })
     }
@@ -258,17 +271,39 @@
         source: 'route-remaining',
         layout: {
           'symbol-placement': 'line',
-          'symbol-spacing': 54,
+          'symbol-spacing': 56,
           'icon-image': 'route-chevron',
-          'icon-size': 0.52,
+          'icon-size': 0.48,
           'icon-rotation-alignment': 'map',
           'icon-pitch-alignment': 'map',
           'icon-keep-upright': false,
           'icon-allow-overlap': true,
           'icon-ignore-placement': true,
         },
+        paint: { 'icon-opacity': 0.9 },
+      })
+    }
+
+    // Live Moving Traffic & TTC 86 Bus indicators directly on Tesla Navigation Map
+    if (!m.getLayer('live-traffic-dots')) {
+      m.addLayer({
+        id: 'live-traffic-dots',
+        type: 'circle',
+        source: 'live-traffic',
         paint: {
-          'icon-opacity': 0.9,
+          'circle-radius': ['match', ['get', 'kind'], 'ttc-bus', 7.5, 'cyclist', 4, 5],
+          'circle-color': [
+            'match',
+            ['get', 'kind'],
+            'ttc-bus',
+            '#dc2626',
+            'cyclist',
+            '#0ea5e9',
+            '#64748b',
+          ],
+          'circle-stroke-color': '#ffffff',
+          'circle-stroke-width': 1.8,
+          'circle-opacity': ['case', ['get', 'isParked'], 0.55, 0.92],
         },
       })
     }
@@ -296,13 +331,6 @@
           'text-halo-blur': 0.6,
         },
       })
-    }
-
-    // Mount True WebGL Three.js 3D World Layer (recreate cleanly after style switches so car NEVER disappears!)
-    if (!m.getLayer('port-union-3d-world')) {
-      threeController?.dispose()
-      threeController = createPortUnion3DLayer(PORT_UNION_CENTER)
-      m.addLayer(threeController.layer)
     }
   }
 
@@ -335,12 +363,12 @@
       el.type = 'button'
       el.style.zIndex = '4'
       el.title = `${cp.instruction} · ${cp.street}`
-      el.className = `rounded-full border-2 border-white/90 shadow-sm transition-transform hover:scale-150 cursor-pointer ${
+      el.className = `rounded-full border-2 border-white shadow-sm transition-transform hover:scale-150 cursor-pointer ${
         isManeuver
           ? 'w-3 h-3 bg-amber-400'
           : isStop
             ? 'w-2.5 h-2.5 bg-red-500'
-            : 'w-2 h-2 bg-white/90 ring-2 ring-blue-600/70'
+            : 'w-2 h-2 bg-white ring-2 ring-blue-600/70'
       }`
       el.addEventListener('click', (ev) => {
         ev.stopPropagation()
@@ -354,6 +382,28 @@
     }
   }
 
+  function mountPlayerMarker(m: maplibregl.Map) {
+    playerMarker?.remove()
+    const outer = document.createElement('div')
+    outer.className = 'relative w-9 h-9 flex items-center justify-center pointer-events-none'
+    outer.innerHTML = `
+      <span class="absolute inset-0 rounded-full bg-blue-500/25 animate-nav-halo"></span>
+      <div class="tesla-nav-arrow w-7 h-7 flex items-center justify-center drop-shadow-[0_3px_6px_rgba(37,99,235,0.45)]">
+        <svg viewBox="0 0 28 28" class="w-7 h-7">
+          <path d="M14 2 L24 24 L14 19.5 L4 24 Z" fill="#2563eb" stroke="#ffffff" stroke-width="2.4" stroke-linejoin="round" />
+        </svg>
+      </div>
+    `
+    playerChevronEl = outer.querySelector('.tesla-nav-arrow') as HTMLDivElement | null
+    playerMarker = new maplibregl.Marker({
+      element: outer,
+      rotationAlignment: 'map',
+      pitchAlignment: 'map',
+    })
+      .setLngLat([frame.position[0], frame.position[1]])
+      .addTo(m)
+  }
+
   onMount(() => {
     if (!mapContainer) return
     currentThemeApplied = mapTheme
@@ -362,34 +412,41 @@
       container: mapContainer,
       style: getStyleSpec(mapTheme),
       center: [frame.position[0], frame.position[1]],
-      zoom: mapTheme === 'satellite' ? 18.7 : 18.4,
-      pitch: cameraMode === '3d-nav' ? 62 : 0,
-      bearing: frame.bearing,
-      maxPitch: 72,
+      zoom: mapTheme === 'satellite' ? 18.2 : 16.6,
+      pitch: cameraMode === '3d-nav' ? 45 : 0,
+      bearing: cameraMode === '3d-nav' ? frame.bearing : 0,
+      maxPitch: 68,
       attributionControl: { compact: true },
     })
 
     map = m
 
+    const ro = new ResizeObserver(() => {
+      m.resize()
+    })
+    ro.observe(mapContainer)
+
     m.on('load', () => {
-      setupRouteAnd3DLayers(m)
+      setupRouteAndTrafficLayers(m)
       rebuildCheckpointMarkers(m)
+      mountPlayerMarker(m)
       smoothedBearing = frame.bearing
-      threeController?.update(frame, world, mapTheme, smoothedBearing)
       mapReady = true
     })
 
     m.on('style.load', () => {
       if (mapReady) {
-        setupRouteAnd3DLayers(m)
-        threeController?.update(frame, world, mapTheme, smoothedBearing)
-        m.triggerRepaint()
+        setupRouteAndTrafficLayers(m)
       }
     })
 
     m.on('dragstart', () => {
       onUserPan()
     })
+
+    return () => {
+      ro.disconnect()
+    }
   })
 
   $effect(() => {
@@ -397,11 +454,6 @@
     if (!map || !mapReady || currentThemeApplied === theme) return
     currentThemeApplied = theme
     map.setStyle(getStyleSpec(theme))
-    queueMicrotask(() => {
-      if (map?.isStyleLoaded()) {
-        setupRouteAnd3DLayers(map)
-      }
-    })
   })
 
   $effect(() => {
@@ -421,10 +473,10 @@
           [maxLon, maxLat],
         ],
         {
-          padding: { top: 130, bottom: 130, left: 48, right: 48 },
+          padding: { top: 120, bottom: 48, left: 48, right: 56 },
           pitch: 0,
           bearing: 0,
-          duration: 650,
+          duration: 550,
         },
       )
     }
@@ -438,55 +490,59 @@
     const theme = mapTheme
     if (!map || !mapReady) return
 
-    if (map.isStyleLoaded() && !map.getLayer('port-union-3d-world')) {
-      setupRouteAnd3DLayers(map)
+    if (map.isStyleLoaded() && !map.getSource('route-remaining')) {
+      setupRouteAndTrafficLayers(map)
     }
 
-    const completedSrc = map.getSource('route-completed') as maplibregl.GeoJSONSource | undefined
-    if (completedSrc) {
-      completedSrc.setData({
+    smoothedBearing = lerpAngle(smoothedBearing, f.bearing, 0.22)
+    playerMarker?.setLngLat([f.position[0], f.position[1]])
+    if (playerChevronEl) {
+      playerChevronEl.style.transform = `rotate(${smoothedBearing}deg)`
+    }
+
+    const now = performance.now()
+    const jumped = Math.abs(f.distanceM - lastCameraDistM) >= 16
+
+    // Throttle GeoJSON source updates gently during cruise, flush immediately on jump
+    if (jumped || now - lastGeoSyncMs > 140) {
+      lastGeoSyncMs = now
+      const completedSrc = map.getSource('route-completed') as maplibregl.GeoJSONSource | undefined
+      completedSrc?.setData({
         type: 'Feature',
         properties: {},
         geometry: { type: 'LineString', coordinates: toPositions(f.completedCoords) },
       })
-    }
-
-    const remainingSrc = map.getSource('route-remaining') as maplibregl.GeoJSONSource | undefined
-    if (remainingSrc) {
-      remainingSrc.setData({
+      const remainingSrc = map.getSource('route-remaining') as maplibregl.GeoJSONSource | undefined
+      remainingSrc?.setData({
         type: 'Feature',
         properties: {},
         geometry: { type: 'LineString', coordinates: toPositions(f.remainingCoords) },
       })
+      const trafficSrc = map.getSource('live-traffic') as maplibregl.GeoJSONSource | undefined
+      trafficSrc?.setData(buildTrafficGeoJson(w))
     }
 
-    smoothedBearing = lerpAngle(smoothedBearing, f.bearing, 0.22)
-    threeController?.update(f, w, theme, smoothedBearing)
-    map.triggerRepaint()
-
-    const now = performance.now()
-    const jumped = Math.abs(f.distanceM - lastCameraDistM) >= 16
-    if (locked && mode !== 'overview' && (jumped || now - lastCameraUpdate > 45)) {
+    if (locked && mode !== 'overview' && (jumped || now - lastCameraUpdate > 85)) {
       lastCameraUpdate = now
       lastCameraDistM = f.distanceM
-      const targetZoom = theme === 'satellite' ? 18.7 : mode === '3d-nav' ? 18.4 : 17.4
+      const targetZoom = theme === 'satellite' ? 18.2 : mode === '3d-nav' ? 16.8 : 16.2
       if (jumped) {
         smoothedBearing = f.bearing
         map.jumpTo({
           center: [f.position[0], f.position[1]],
           bearing: mode === '3d-nav' ? f.bearing : 0,
-          pitch: mode === '3d-nav' ? 62 : 0,
+          pitch: mode === '3d-nav' ? 45 : 0,
           zoom: targetZoom,
-          padding: { top: 110, bottom: 30, left: 0, right: 0 },
+          padding: { top: 80, bottom: 20, left: 0, right: 0 },
         })
       } else {
         map.easeTo({
           center: [f.position[0], f.position[1]],
           bearing: mode === '3d-nav' ? smoothedBearing : 0,
-          pitch: mode === '3d-nav' ? 62 : 0,
+          pitch: mode === '3d-nav' ? 45 : 0,
           zoom: targetZoom,
-          padding: { top: 110, bottom: 30, left: 0, right: 0 },
-          duration: 160,
+          padding: { top: 80, bottom: 20, left: 0, right: 0 },
+          duration: 180,
           easing: (t) => t,
         })
       }
@@ -495,19 +551,156 @@
 
   onDestroy(() => {
     for (const mk of checkpointMarkers) mk.remove()
-    threeController?.dispose()
+    playerMarker?.remove()
     map?.remove()
   })
 </script>
 
 <div
-  bind:this={mapContainer}
-  data-testid="map-canvas"
   class={`w-full h-full relative transition-colors duration-300 ${
-    mapTheme === 'day' ? 'bg-slate-200' : 'bg-slate-900'
+    mapTheme === 'day' ? 'bg-[#eceff4]' : 'bg-[#141820]'
   }`}
 >
-  <div
-    class="pointer-events-none absolute inset-x-0 top-0 h-28 z-10 bg-gradient-to-b from-slate-950/32 via-slate-950/10 to-transparent"
-  ></div>
+  <div bind:this={mapContainer} data-testid="map-canvas" class="w-full h-full"></div>
+
+  <!-- Clean Floating Tesla Right Map Controls Rail (Route A/B · Map Style · 2D/3D/Overview · Re-center) -->
+  <div class="pointer-events-none absolute right-3 top-3 z-20 flex flex-col items-end gap-2">
+    <div
+      class={`pointer-events-auto flex flex-col p-1 rounded-xl border shadow-md backdrop-blur-xl ${
+        isDarkMap
+          ? 'bg-[#1a1f27]/92 border-white/10'
+          : 'bg-white/94 border-slate-900/10'
+      }`}
+      role="group"
+      aria-label="Port Union route switcher"
+    >
+      {#each routes as r, idx}
+        <button
+          type="button"
+          data-testid={`route-tab-${r.id}`}
+          onclick={() => onSelectRoute(r.id)}
+          title={r.name}
+          class={`w-8 h-7 rounded-lg text-[11px] font-extrabold transition cursor-pointer ${
+            r.id === activeRouteId
+              ? 'bg-blue-600 text-white shadow-xs'
+              : isDarkMap
+                ? 'text-slate-300 hover:bg-white/10'
+                : 'text-slate-600 hover:bg-slate-900/6'
+          }`}
+        >
+          {idx === 0 ? 'A' : 'B'}
+        </button>
+      {/each}
+    </div>
+
+    <!-- Map Style Popover (Tesla Vector Day / Real 8cm Aerial / Tesla Dark) -->
+    <div class="pointer-events-auto relative">
+      <button
+        type="button"
+        data-testid="map-layers-btn"
+        onclick={() => (layerMenuOpen = !layerMenuOpen)}
+        aria-label="Switch map style"
+        title="Map Style (Tesla Vector / Real 8cm Aerial / Dark)"
+        class={`w-10 h-10 rounded-xl flex flex-col items-center justify-center border shadow-md backdrop-blur-xl transition cursor-pointer ${
+          isDarkMap
+            ? 'bg-[#1a1f27]/92 text-white border-white/10 hover:bg-[#222833]'
+            : 'bg-white/94 text-slate-800 border-slate-900/10 hover:bg-white'
+        }`}
+      >
+        {#if mapTheme === 'satellite'}
+          <Satellite class="w-4 h-4 text-amber-400" />
+          <span class="text-[7.5px] font-extrabold leading-none mt-0.5 text-amber-300">8cm</span>
+        {:else if mapTheme === 'night'}
+          <Moon class="w-4 h-4 text-blue-300" />
+          <span class="text-[7.5px] font-extrabold leading-none mt-0.5 text-blue-200">DARK</span>
+        {:else}
+          <Layers class="w-4 h-4 text-slate-700" />
+          <span class="text-[7.5px] font-extrabold leading-none mt-0.5 text-slate-600">MAP</span>
+        {/if}
+      </button>
+
+      {#if layerMenuOpen}
+        <div
+          data-testid="map-layers-menu"
+          class={`absolute right-12 top-0 p-1.5 rounded-xl flex flex-col gap-1 min-w-[154px] border shadow-xl backdrop-blur-xl ${
+            isDarkMap
+              ? 'bg-[#1a1f27]/96 text-white border-white/12'
+              : 'bg-white/96 text-slate-900 border-slate-900/10'
+          }`}
+        >
+          <button
+            type="button"
+            data-testid="theme-day"
+            onclick={() => {
+              onChangeTheme('day')
+              layerMenuOpen = false
+            }}
+            class={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+              mapTheme === 'day' ? 'bg-blue-600 text-white' : 'hover:bg-slate-500/12'
+            }`}
+          >
+            <Sun class="w-3.5 h-3.5" />
+            <span>Tesla Vector Day</span>
+          </button>
+          <button
+            type="button"
+            data-testid="theme-satellite"
+            onclick={() => {
+              onChangeTheme('satellite')
+              layerMenuOpen = false
+            }}
+            class={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+              mapTheme === 'satellite' ? 'bg-amber-400 text-slate-950' : 'hover:bg-slate-500/12'
+            }`}
+          >
+            <Satellite class="w-3.5 h-3.5" />
+            <span>Real Aerial (8cm)</span>
+          </button>
+          <button
+            type="button"
+            data-testid="theme-night"
+            onclick={() => {
+              onChangeTheme('night')
+              layerMenuOpen = false
+            }}
+            class={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+              mapTheme === 'night' ? 'bg-slate-700 text-white' : 'hover:bg-slate-500/12'
+            }`}
+          >
+            <Moon class="w-3.5 h-3.5" />
+            <span>Tesla Dark Mode</span>
+          </button>
+        </div>
+      {/if}
+    </div>
+
+    <button
+      type="button"
+      data-testid="camera-mode-btn"
+      onclick={onCycleCamera}
+      title={`Map Camera: ${cameraMode === '3d-nav' ? '3D Follow' : cameraMode === '2d-follow' ? 'North Up' : 'Full Route Overview'}`}
+      class={`pointer-events-auto w-10 h-10 rounded-xl flex flex-col items-center justify-center border shadow-md backdrop-blur-xl transition cursor-pointer ${
+        isDarkMap
+          ? 'bg-[#1a1f27]/92 text-white border-white/10 hover:bg-[#222833]'
+          : 'bg-white/94 text-slate-800 border-slate-900/10 hover:bg-white'
+      }`}
+    >
+      <Compass class="w-4 h-4 text-blue-500" />
+      <span class="text-[7.5px] font-extrabold leading-none mt-0.5 uppercase">
+        {cameraMode === '3d-nav' ? '3D' : cameraMode === '2d-follow' ? '2D' : 'ALL'}
+      </span>
+    </button>
+
+    {#if !cameraLocked}
+      <button
+        type="button"
+        data-testid="recenter-btn"
+        onclick={onRecenter}
+        class="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white shadow-lg text-[11px] font-bold cursor-pointer"
+      >
+        <LocateFixed class="w-3.5 h-3.5" />
+        <span>Re-center</span>
+      </button>
+    {/if}
+  </div>
 </div>
