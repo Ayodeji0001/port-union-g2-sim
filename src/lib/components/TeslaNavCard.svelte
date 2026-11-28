@@ -109,7 +109,7 @@
 <div
   data-testid="nav-banner"
   class={`pointer-events-auto rounded-2xl overflow-hidden backdrop-blur-xl transition-colors duration-200 ${
-    compact ? 'w-[280px] sm:w-[320px]' : 'w-[260px] sm:w-[310px]'
+    compact ? 'w-[270px] sm:w-[320px] max-w-[calc(100vw-88px)]' : 'w-[252px] sm:w-[310px] max-w-[calc(100vw-72px)]'
   } ${
     isDark
       ? 'bg-[#1a1f27]/94 text-white border border-white/10 shadow-[0_14px_34px_-8px_rgba(0,0,0,0.6)]'

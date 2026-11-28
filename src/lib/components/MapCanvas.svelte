@@ -440,6 +440,13 @@
       }
     })
 
+    // Prevent missing third-party sprite warnings (e.g., OpenFreeMap Dark "wood-pattern")
+    m.on('styleimagemissing', (ev) => {
+      if (!m.hasImage(ev.id)) {
+        m.addImage(ev.id, { width: 1, height: 1, data: new Uint8Array([0, 0, 0, 0]) })
+      }
+    })
+
     m.on('dragstart', () => {
       onUserPan()
     })

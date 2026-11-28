@@ -1,7 +1,6 @@
 import { Context, Effect, Layer } from 'effect'
 import type { CoordTuple, G2Route, LaneSceneKind } from '../domain/schema'
-import { computeRouteRoadFurniture } from '../three/worldLayout'
-import { bearingDeg, type RouteIndex, sampleRouteAtDistance, toRad } from './geo'
+import { type RouteIndex, sampleRouteAtDistance, toRad } from './geo'
 
 export type TrafficVehicleKind = 'sedan' | 'suv' | 'hatchback' | 'ttc-bus' | 'cyclist'
 
@@ -176,66 +175,6 @@ interface TrafficSpec {
   readonly maxDistM: number
 }
 
-interface CrosswalkSpec {
-  readonly id: string
-  readonly start: CoordTuple
-  readonly end: CoordTuple
-  readonly shirtColorHex: number
-  readonly heightScale: number
-  readonly cycleSec: number
-  readonly phaseOffset: number
-}
-
-const PED_STYLES: readonly {
-  readonly shirtColorHex: number
-  readonly heightScale: number
-  readonly cycleSec: number
-  readonly phaseOffset: number
-}[] = [
-  { shirtColorHex: 0xdc2626, heightScale: 0.94, cycleSec: 15, phaseOffset: 0.14 },
-  { shirtColorHex: 0x0284c7, heightScale: 1.02, cycleSec: 17, phaseOffset: 0.48 },
-  { shirtColorHex: 0x15803d, heightScale: 0.89, cycleSec: 16, phaseOffset: 0.72 },
-  { shirtColorHex: 0xd97706, heightScale: 0.98, cycleSec: 19, phaseOffset: 0.28 },
-  { shirtColorHex: 0x7c3aed, heightScale: 0.92, cycleSec: 21, phaseOffset: 0.61 },
-  { shirtColorHex: 0x0f766e, heightScale: 1.04, cycleSec: 18, phaseOffset: 0.84 },
-]
-
-/**
- * Derive EVERY crosswalk pedestrian path directly from the exact painted zebra crosswalks in
- * `computeRouteRoadFurniture()`, guaranteeing 100% curb-to-curb crossing with ZERO lawn/yard walkers!
- */
-let cachedCrosswalkSpecs: readonly CrosswalkSpec[] | null = null
-function getCrosswalkSpecs(): readonly CrosswalkSpec[] {
-  if (cachedCrosswalkSpecs) return cachedCrosswalkSpecs
-  const furniture = computeRouteRoadFurniture()
-  const targetIds = [
-    'cw-plaza-exit',
-    'cw-rylander-tideswell',
-    'cw-durness-durnford',
-    'cw-durnford-sheppard',
-    'cw-sheppard-kingston',
-    'cw-kingston-rylander',
-  ]
-  const out: CrosswalkSpec[] = []
-  for (let i = 0; i < targetIds.length; i++) {
-    const cw = furniture.crosswalks.find((c) => c.id === targetIds[i])
-    if (!cw) continue
-    const halfSpan = cw.roadWidth / 2 + 0.85
-    const style = PED_STYLES[i % PED_STYLES.length]
-    out.push({
-      id: `ped-${cw.id.replace(/^cw-/, '')}`,
-      start: offsetLateral(cw.coord, cw.bearingDeg, -halfSpan),
-      end: offsetLateral(cw.coord, cw.bearingDeg, halfSpan),
-      shirtColorHex: style.shirtColorHex,
-      heightScale: style.heightScale,
-      cycleSec: style.cycleSec,
-      phaseOffset: style.phaseOffset,
-    })
-  }
-  cachedCrosswalkSpecs = out
-  return out
-}
-
 const STREET_PROPS: readonly StreetProp[] = [
   {
     id: 'stop-tideswell',
@@ -280,7 +219,8 @@ function buildRouteTrafficSpecs(route: G2Route, totalLen: number): readonly Traf
   const arterialEnd = isRouteA ? 1720 : 2155
 
   return [
-    // Iconic Red & White Toronto TTC Bus cruising Sheppard Ave E -> Kingston Rd in the right curb lane
+    // --- SHEPPARD AVE E & KINGSTON RD (4-lane arterial: rich Tesla FSD surrounding traffic!) ---
+    // Iconic Toronto TTC 86 Bus cruising right curb lane
     {
       id: 'ttc-bus-86',
       kind: 'ttc-bus',
@@ -288,31 +228,65 @@ function buildRouteTrafficSpecs(route: G2Route, totalLen: number): readonly Traf
       startDistM: arterialStart + 260,
       speedMs: 11.2,
       direction: 1,
-      laneOffsetM: 5.5,
+      laneOffsetM: 5.35,
       minDistM: arterialStart,
       maxDistM: arterialEnd,
     },
-    // Fast arterial SUV in adjacent left passing lane on Sheppard / Kingston
+    // Lead commuter sedan cruising right lane ahead on Sheppard / Kingston
     {
-      id: 'arterial-suv-1',
+      id: 'arterial-lead-sedan',
+      kind: 'sedan',
+      colorHex: 0x94a3b8,
+      startDistM: arterialStart + 420,
+      speedMs: 14.5,
+      direction: 1,
+      laneOffsetM: 5.35,
+      minDistM: arterialStart,
+      maxDistM: arterialEnd,
+    },
+    // Adjacent left-lane passing SUVs & sedans gliding smoothly past you!
+    {
+      id: 'arterial-passing-suv-1',
       kind: 'suv',
       colorHex: 0x3b82f6,
-      startDistM: arterialStart + 120,
-      speedMs: 15.8,
+      startDistM: arterialStart + 155,
+      speedMs: 16.4,
       direction: 1,
-      laneOffsetM: 2.8,
+      laneOffsetM: 1.95,
       minDistM: arterialStart,
       maxDistM: arterialEnd,
     },
-    // Oncoming arterial traffic in opposite westbound lanes (cleanly left of yellow centerline!)
+    {
+      id: 'arterial-passing-sedan-2',
+      kind: 'sedan',
+      colorHex: 0x64748b,
+      startDistM: arterialStart + 365,
+      speedMs: 15.8,
+      direction: 1,
+      laneOffsetM: 1.95,
+      minDistM: arterialStart,
+      maxDistM: arterialEnd,
+    },
+    {
+      id: 'arterial-passing-hatch-3',
+      kind: 'hatchback',
+      colorHex: 0x475569,
+      startDistM: arterialStart + 560,
+      speedMs: 16.1,
+      direction: 1,
+      laneOffsetM: 1.95,
+      minDistM: arterialStart,
+      maxDistM: arterialEnd,
+    },
+    // Opposite-direction arterial traffic across double yellow centerline (4 staggered vehicles!)
     {
       id: 'arterial-oncoming-1',
       kind: 'sedan',
       colorHex: 0x0f766e,
-      startDistM: arterialEnd - 90,
+      startDistM: arterialStart + 110,
       speedMs: 15.2,
       direction: -1,
-      laneOffsetM: 2.2,
+      laneOffsetM: 2.1,
       minDistM: arterialStart,
       maxDistM: arterialEnd,
     },
@@ -320,60 +294,116 @@ function buildRouteTrafficSpecs(route: G2Route, totalLen: number): readonly Traf
       id: 'arterial-oncoming-2',
       kind: 'hatchback',
       colorHex: 0xb91c1c,
-      startDistM: arterialStart + 380,
-      speedMs: 14.0,
+      startDistM: arterialStart + 250,
+      speedMs: 13.8,
       direction: -1,
-      laneOffsetM: 2.4,
+      laneOffsetM: 5.2,
       minDistM: arterialStart,
       maxDistM: arterialEnd,
     },
-    // Oncoming local traffic on Rylander Blvd (yield check when exiting/entering plaza!)
     {
-      id: 'rylander-oncoming',
+      id: 'arterial-oncoming-3',
       kind: 'suv',
-      colorHex: 0x7f1d1d,
-      startDistM: 220,
-      speedMs: 9.8,
-      direction: -1,
-      laneOffsetM: 2.2,
-      minDistM: 92,
-      maxDistM: 255,
-    },
-    // Residential oncoming car on Tideswell / Durness
-    {
-      id: 'residential-oncoming',
-      kind: 'sedan',
-      colorHex: 0x0f766e,
-      startDistM: 640,
-      speedMs: 8.6,
+      colorHex: 0x334155,
+      startDistM: arterialStart + 430,
+      speedMs: 15.5,
       direction: -1,
       laneOffsetM: 2.1,
-      minDistM: 275,
-      maxDistM: Math.min(920, totalLen - 150),
+      minDistM: arterialStart,
+      maxDistM: arterialEnd,
     },
-    // Cyclist riding along Sheppard Ave E / Kingston Rd curb edge (Ontario 1-metre passing law!)
+    {
+      id: 'arterial-oncoming-4',
+      kind: 'sedan',
+      colorHex: 0x475569,
+      startDistM: arterialStart + 600,
+      speedMs: 14.6,
+      direction: -1,
+      laneOffsetM: 5.2,
+      minDistM: arterialStart,
+      maxDistM: arterialEnd,
+    },
+    // Road cyclist riding along Kingston / Sheppard curb edge (Ontario 1-metre passing law!)
     {
       id: 'sheppard-cyclist',
       kind: 'cyclist',
       colorHex: 0x0ea5e9,
-      startDistM: arterialStart + 185,
+      startDistM: arterialStart + 195,
       speedMs: 5.4,
       direction: 1,
       laneOffsetM: 6.45,
       minDistM: arterialStart,
       maxDistM: arterialEnd,
     },
-    // Rylander return traffic ahead
+
+    // --- RYLANDER BLVD (Departure & Return traffic visible right as you exit plaza!) ---
     {
-      id: 'rylander-return-car',
+      id: 'rylander-oncoming-1',
+      kind: 'suv',
+      colorHex: 0x7f1d1d,
+      startDistM: 145,
+      speedMs: 9.8,
+      direction: -1,
+      laneOffsetM: 2.15,
+      minDistM: 88,
+      maxDistM: 245,
+    },
+    {
+      id: 'rylander-oncoming-2',
+      kind: 'sedan',
+      colorHex: 0x475569,
+      startDistM: 225,
+      speedMs: 9.2,
+      direction: -1,
+      laneOffsetM: 2.15,
+      minDistM: 88,
+      maxDistM: 245,
+    },
+    {
+      id: 'rylander-return-car-1',
       kind: 'hatchback',
       colorHex: 0x475569,
-      startDistM: Math.max(arterialEnd + 60, totalLen - 380),
+      startDistM: Math.max(arterialEnd + 65, totalLen - 375),
       speedMs: 9.4,
       direction: 1,
-      laneOffsetM: 2.0,
+      laneOffsetM: 2.15,
       minDistM: Math.max(arterialEnd + 15, totalLen - 430),
       maxDistM: totalLen - 105,
+    },
+    {
+      id: 'rylander-return-oncoming',
+      kind: 'suv',
+      colorHex: 0x334155,
+      startDistM: Math.max(arterialEnd + 120, totalLen - 260),
+      speedMs: 9.6,
+      direction: -1,
+      laneOffsetM: 2.15,
+      minDistM: Math.max(arterialEnd + 15, totalLen - 430),
+      maxDistM: totalLen - 105,
+    },
+
+    // --- TIDESWELL BLVD & DURNESS AVE (Residential neighborhood traffic) ---
+    {
+      id: 'residential-oncoming-1',
+      kind: 'sedan',
+      colorHex: 0x0f766e,
+      startDistM: 420,
+      speedMs: 8.6,
+      direction: -1,
+      laneOffsetM: 2.15,
+      minDistM: 270,
+      maxDistM: Math.min(925, totalLen - 150),
+    },
+    {
+      id: 'residential-oncoming-2',
+      kind: 'suv',
+      colorHex: 0x64748b,
+      startDistM: 760,
+      speedMs: 8.4,
+      direction: -1,
+      laneOffsetM: 2.15,
+      minDistM: 270,
+      maxDistM: Math.min(925, totalLen - 150),
     },
   ]
 }
@@ -431,9 +461,9 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
         const wrapped = ((rawOffset % span) + span) % span
         let dist = spec.minDistM + wrapped
 
-        // Prevent same-direction vehicle from spawning/colliding directly inside player car
-        if (spec.direction === 1 && Math.abs(dist - playerDistM) < 22 && spec.laneOffsetM > 3) {
-          dist = Math.min(spec.maxDistM, playerDistM + 34)
+        // Prevent same-direction vehicle in the player's lane from spawning/colliding inside player car
+        if (spec.direction === 1 && Math.abs(dist - playerDistM) < 26 && spec.laneOffsetM > 2.0) {
+          dist = Math.min(spec.maxDistM, playerDistM + 36)
         }
 
         const sample = sampleRouteAtDistance(index, dist)
@@ -463,29 +493,8 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
         }
       }
 
-      // 3. Animated 3D Pedestrians walking strictly curb-to-curb across Port Union crosswalks
-      const pedestrians: PedestrianActor[] = getCrosswalkSpecs().map((cw) => {
-        const cyclePos = (((elapsedSec / cw.cycleSec + cw.phaseOffset) % 1) + 1) % 1
-        // Smooth ping-pong crossing with brief curb pause
-        const goingForward = cyclePos < 0.5
-        const t = goingForward ? cyclePos * 2 : (1 - cyclePos) * 2
-        const eased = t < 0.1 ? 0 : t > 0.9 ? 1 : (t - 0.1) / 0.8
-        const pos: CoordTuple = [
-          cw.start[0] + (cw.end[0] - cw.start[0]) * eased,
-          cw.start[1] + (cw.end[1] - cw.start[1]) * eased,
-        ]
-        const brg = goingForward ? bearingDeg(cw.start, cw.end) : bearingDeg(cw.end, cw.start)
-        const isCrossing = eased > 0.05 && eased < 0.95
-        return {
-          id: cw.id,
-          position: pos,
-          bearing: brg,
-          walkPhase: elapsedSec * 6.5,
-          shirtColorHex: cw.shirtColorHex,
-          heightScale: cw.heightScale,
-          isCrossing,
-        }
-      })
+      // 3. Pedestrians intentionally disabled for clean Tesla vehicle-focused FSD visualization
+      const pedestrians: PedestrianActor[] = []
 
       // 4. Live 3D Street Props (STOP signs + cycling Traffic Lights)
       const lightCycle = elapsedSec % 16

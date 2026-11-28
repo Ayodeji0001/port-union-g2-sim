@@ -61,9 +61,10 @@ test.describe('Port Union G2 Simulator — Tesla v12 Split-Screen & 3-View Cockp
     await expect(page.getByTestId('view-chase-btn')).toBeVisible()
     await page.getByTestId('view-chase-btn').click()
 
-    // Cycle 3D player vehicles: Pearl Coupe -> Tesla Model S -> Midnight Sedan
-    await page.getByTestId('vehicle-switch-btn').click()
+    // Cycle 3D player vehicles: Default Tesla Model S -> Pearl Coupe -> Midnight Sedan
     await expect(page.getByTestId('vehicle-switch-btn')).toContainText('TSLA')
+    await page.getByTestId('vehicle-switch-btn').click()
+    await expect(page.getByTestId('vehicle-switch-btn')).toContainText('CAR')
     await page.getByTestId('vehicle-switch-btn').click()
     await expect(page.getByTestId('vehicle-switch-btn')).toContainText('SDN')
 

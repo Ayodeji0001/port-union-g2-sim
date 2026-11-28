@@ -2,11 +2,10 @@ import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
 import type { CoordTuple, G2Route, MapTheme } from '$lib/domain/schema'
 import { lerpAngle } from '$lib/engine/geo'
 import type { SimFrame } from '$lib/engine/simulation'
-import type { PedestrianActor, TrafficActor, WorldSnapshot } from '$lib/engine/traffic'
+import type { TrafficActor, WorldSnapshot } from '$lib/engine/traffic'
 import { getFsdPalette } from './fsdTheme'
 import {
   type BuiltWorldHandles,
@@ -17,13 +16,12 @@ import {
 } from './roadBuilder'
 
 export type DriveCameraStyle = 'chase' | 'driver' | 'aerial'
-export type PlayerVehicleId = 'coupe' | 'tesla' | 'hatchback'
+export type PlayerVehicleId = 'tesla' | 'coupe' | 'hatchback'
 
 interface LoadedAssets {
-  coupe?: THREE.Group
   tesla?: THREE.Group
+  coupe?: THREE.Group
   truck?: THREE.Group
-  pedestrian?: { scene: THREE.Group; walkClip: THREE.AnimationClip | null }
 }
 
 interface PlayerCarRig {
@@ -34,18 +32,15 @@ interface PlayerCarRig {
   signalMats: THREE.MeshStandardMaterial[]
   brakeLightPointL: THREE.PointLight
   brakeLightPointR: THREE.PointLight
+  signalPointL: THREE.PointLight
+  signalPointR: THREE.PointLight
   flushSignalLeft: THREE.Mesh | null
   flushSignalRight: THREE.Mesh | null
   headlightLeft: THREE.SpotLight
   headlightRight: THREE.SpotLight
 }
 
-interface PedInstance {
-  root: THREE.Group
-  mixer: THREE.AnimationMixer | null
-}
-
-/** Soft radial AO contact shadow decal placed beneath every vehicle so cars look grounded to asphalt */
+/** Soft radial AO contact shadow decal placed beneath every vehicle so cars sit firmly on asphalt */
 function createContactShadowTexture(): THREE.CanvasTexture {
   const size = 128
   const canvas = document.createElement('canvas')
@@ -53,10 +48,10 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   canvas.height = size
   const ctx = canvas.getContext('2d')
   if (ctx) {
-    const grad = ctx.createRadialGradient(size / 2, size / 2, 10, size / 2, size / 2, size / 2)
-    grad.addColorStop(0, 'rgba(15, 23, 42, 0.46)')
-    grad.addColorStop(0.55, 'rgba(15, 23, 42, 0.24)')
-    grad.addColorStop(1, 'rgba(15, 23, 42, 0)')
+    const grad = ctx.createRadialGradient(size / 2, size / 2, 12, size / 2, size / 2, size / 2)
+    grad.addColorStop(0, 'rgba(10, 15, 25, 0.56)')
+    grad.addColorStop(0.55, 'rgba(10, 15, 25, 0.28)')
+    grad.addColorStop(1, 'rgba(10, 15, 25, 0)')
     ctx.fillStyle = grad
     ctx.fillRect(0, 0, size, size)
   }
@@ -65,11 +60,15 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   return tex
 }
 
-/** Normalize any loaded GLB so tires rest cleanly at y=0, centered on XZ, facing -Z (Three.js forward!) */
+/**
+ * Normalize any loaded vehicle GLB to authentic Tesla Model 3 / Model S dimensions
+ * (default 4.25m length, max 1.80m width) resting cleanly at y=0 facing -Z!
+ */
 function normalizeVehicleGLB(
   raw: THREE.Group,
   targetLengthM: number,
   extraYawRad = 0,
+  maxWidthM = 1.8,
 ): THREE.Group {
   const wrapper = new THREE.Group()
   const model = raw.clone(true)
@@ -96,21 +95,32 @@ function normalizeVehicleGLB(
     box.getSize(size)
   }
 
-  const scale = targetLengthM / Math.max(size.z, size.x, 0.001)
-  model.scale.multiplyScalar(scale)
+  const uniformScale = targetLengthM / Math.max(size.z, 0.001)
+  model.scale.multiplyScalar(uniformScale)
   wrapper.updateMatrixWorld(true)
 
   const scaledBox = new THREE.Box3().setFromObject(wrapper)
-  const scaledCenter = new THREE.Vector3()
-  scaledBox.getCenter(scaledCenter)
+  const scaledSize = new THREE.Vector3()
+  scaledBox.getSize(scaledSize)
 
-  model.position.x -= scaledCenter.x
-  model.position.z -= scaledCenter.z
-  model.position.y -= scaledBox.min.y
+  // Clamp width so hero car fits authentically inside Ontario 3.6m lanes like a real Tesla FSD render!
+  if (scaledSize.x > maxWidthM) {
+    const shrink = maxWidthM / scaledSize.x
+    model.scale.multiplyScalar(shrink)
+    wrapper.updateMatrixWorld(true)
+  }
+
+  const finalBox = new THREE.Box3().setFromObject(wrapper)
+  const finalCenter = new THREE.Vector3()
+  finalBox.getCenter(finalCenter)
+
+  model.position.x -= finalCenter.x
+  model.position.z -= finalCenter.z
+  model.position.y -= finalBox.min.y
   return wrapper
 }
 
-/** Sleek Tesla FSD-style Toronto TTC 86 Transit Bus (frosted ceramic body + crisp TTC red stripe + glowing 86 LEDs) */
+/** Crisp Tesla FSD-style Toronto TTC 86 Transit Bus (sharp rear glazing, glowing 86 LEDs & brake lights!) */
 function buildTeslaFsdTTCBus(
   bodyMat: THREE.MeshPhysicalMaterial,
   glassMat: THREE.MeshPhysicalMaterial,
@@ -119,44 +129,56 @@ function buildTeslaFsdTTCBus(
   const g = new THREE.Group()
   const redStripeMat = new THREE.MeshStandardMaterial({
     color: 0xdc2626,
-    roughness: 0.32,
+    roughness: 0.3,
     metalness: 0.08,
   })
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.72 })
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e2530, roughness: 0.72 })
   const rimMat = new THREE.MeshStandardMaterial({
-    color: 0xcbd5e1,
+    color: 0xdbe2ec,
     metalness: 0.65,
-    roughness: 0.3,
+    roughness: 0.28,
   })
 
-  // Ground contact shadow
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 13.4), shadowMat)
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 12.8), shadowMat)
   shadow.rotation.x = -Math.PI / 2
   shadow.position.y = 0.03
   g.add(shadow)
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(2.55, 2.75, 12.0), bodyMat)
-  body.position.y = 1.72
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.48, 2.68, 11.6), bodyMat)
+  body.position.y = 1.68
   body.castShadow = true
   body.receiveShadow = true
   g.add(body)
 
-  // Signature TTC red transit stripe wrapping lower hull
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.59, 0.42, 12.04), redStripeMat)
+  // Iconic TTC red stripe wrapping all 4 sides
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.52, 0.42, 11.66), redStripeMat)
   stripe.position.y = 0.98
   g.add(stripe)
 
-  const windows = new THREE.Mesh(new THREE.BoxGeometry(2.58, 1.06, 11.4), glassMat)
-  windows.position.y = 2.18
-  g.add(windows)
+  // Side windows + front windshield + proud rear window (clearly visible from behind!)
+  const sideWindows = new THREE.Mesh(new THREE.BoxGeometry(2.52, 1.04, 10.9), glassMat)
+  sideWindows.position.y = 2.12
+  g.add(sideWindows)
 
-  // Glowing Amber LED TTC Headsign ("86 SCARBOROUGH") & Rear "86"
+  const rearWindow = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.92, 0.08), glassMat)
+  rearWindow.position.set(0, 2.16, 5.82)
+  g.add(rearWindow)
+
+  const rearGrille = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.44, 0.08), darkMat)
+  rearGrille.position.set(0, 0.72, 5.82)
+  g.add(rearGrille)
+
+  const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(2.54, 0.22, 0.16), darkMat)
+  rearBumper.position.set(0, 0.42, 5.84)
+  g.add(rearBumper)
+
+  // Glowing Amber LED TTC Headsign ("86 SCARBOROUGH") & Proud Rear "86" LED Display
   const signCanvas = document.createElement('canvas')
   signCanvas.width = 256
   signCanvas.height = 48
   const ctx = signCanvas.getContext('2d')
   if (ctx) {
-    ctx.fillStyle = '#0f172a'
+    ctx.fillStyle = '#090d16'
     ctx.fillRect(0, 0, 256, 48)
     ctx.fillStyle = '#fbbf24'
     ctx.font = '900 24px JetBrains Mono, monospace'
@@ -167,118 +189,122 @@ function buildTeslaFsdTTCBus(
   const signTex = new THREE.CanvasTexture(signCanvas)
   signTex.colorSpace = THREE.SRGBColorSpace
   const frontSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.9, 0.34),
+    new THREE.PlaneGeometry(1.85, 0.34),
     new THREE.MeshBasicMaterial({ map: signTex }),
   )
-  frontSign.position.set(0, 2.86, -6.02)
+  frontSign.position.set(0, 2.8, -5.84)
   frontSign.rotation.y = Math.PI
   g.add(frontSign)
 
   const rearSignCanvas = document.createElement('canvas')
-  rearSignCanvas.width = 128
-  rearSignCanvas.height = 48
+  rearSignCanvas.width = 160
+  rearSignCanvas.height = 56
   const rctx = rearSignCanvas.getContext('2d')
   if (rctx) {
-    rctx.fillStyle = '#0f172a'
-    rctx.fillRect(0, 0, 128, 48)
+    rctx.fillStyle = '#090d16'
+    rctx.fillRect(0, 0, 160, 56)
     rctx.fillStyle = '#fbbf24'
     rctx.font = '900 32px JetBrains Mono, monospace'
     rctx.textAlign = 'center'
     rctx.textBaseline = 'middle'
-    rctx.fillText('86', 64, 25)
+    rctx.fillText('TTC 86', 80, 29)
   }
   const rearSignTex = new THREE.CanvasTexture(rearSignCanvas)
   rearSignTex.colorSpace = THREE.SRGBColorSpace
   const rearRouteSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.68, 0.26),
+    new THREE.PlaneGeometry(1.05, 0.34),
     new THREE.MeshBasicMaterial({ map: rearSignTex }),
   )
-  rearRouteSign.position.set(0, 2.86, 6.02)
+  rearRouteSign.position.set(0, 2.8, 5.84)
   g.add(rearRouteSign)
 
-  const roofHvac = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.24, 3.6), bodyMat)
-  roofHvac.position.set(0, 3.2, -0.5)
+  const roofHvac = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.24, 3.5), bodyMat)
+  roofHvac.position.set(0, 3.12, -0.5)
   g.add(roofHvac)
 
   const hlMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb })
-  const tlMat = new THREE.MeshBasicMaterial({ color: 0xef4444 })
-  for (const sx of [-0.94, 0.94]) {
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.06), hlMat)
-    hl.position.set(sx, 0.78, -6.02)
+  const tlMat = new THREE.MeshBasicMaterial({ color: 0xff2b2b })
+  const ambMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+  for (const sx of [-0.96, 0.96]) {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.08), hlMat)
+    hl.position.set(sx, 0.78, -5.84)
     g.add(hl)
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.06), tlMat)
-    tl.position.set(sx, 1.05, 6.03)
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.26, 0.08), tlMat)
+    tl.position.set(sx, 1.38, 5.84)
     g.add(tl)
+    const turn = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.08), ambMat)
+    turn.position.set(sx, 0.78, 5.84)
+    g.add(turn)
   }
   g.userData.brakeMat = tlMat
 
-  // Subtle Tesla FSD yield alert ring underneath bus when stopped
   const ringMat = new THREE.MeshBasicMaterial({
     color: 0xf59e0b,
     transparent: true,
     opacity: 0,
     side: THREE.DoubleSide,
   })
-  const yieldRing = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.5, 32), ringMat)
+  const yieldRing = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.55, 32), ringMat)
   yieldRing.rotation.x = -Math.PI / 2
-  yieldRing.position.set(0, 0.05, 4.2)
+  yieldRing.position.set(0, 0.05, 4.0)
   g.add(yieldRing)
   g.userData.yieldRingMat = ringMat
 
-  const tireGeo = new THREE.CylinderGeometry(0.52, 0.52, 0.32, 16)
+  const tireGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.32, 16)
   tireGeo.rotateZ(Math.PI / 2)
-  const hubGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.34, 12)
+  const hubGeo = new THREE.CylinderGeometry(0.27, 0.27, 0.34, 12)
   hubGeo.rotateZ(Math.PI / 2)
   for (const [wx, wz] of [
-    [-1.18, -3.8],
-    [1.18, -3.8],
-    [-1.18, 3.6],
-    [1.18, 3.6],
+    [-1.14, -3.6],
+    [1.14, -3.6],
+    [-1.14, 3.5],
+    [1.14, 3.5],
   ]) {
     const tire = new THREE.Mesh(tireGeo, darkMat)
-    tire.position.set(wx, 0.52, wz)
+    tire.position.set(wx, 0.5, wz)
     g.add(tire)
     const hub = new THREE.Mesh(hubGeo, rimMat)
-    hub.position.set(wx, 0.52, wz)
+    hub.position.set(wx, 0.5, wz)
     g.add(hub)
   }
 
   return g
 }
 
-/** Minimalist Tesla FSD Road Cyclist (clean ceramic-slate silhouette + bright safety light) */
-function buildTeslaFsdCyclist(pedMat: THREE.MeshStandardMaterial): THREE.Group {
+/** Minimalist Tesla FSD Road Cyclist (clean ceramic-slate silhouette + high-vis helmet & red safety light) */
+function buildTeslaFsdCyclist(): THREE.Group {
   const g = new THREE.Group()
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 })
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 })
+  const riderMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.65 })
   const accentMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35 })
 
-  const wheelGeo = new THREE.TorusGeometry(0.35, 0.035, 8, 18)
+  const wheelGeo = new THREE.TorusGeometry(0.34, 0.034, 8, 18)
   wheelGeo.rotateY(Math.PI / 2)
   const frontW = new THREE.Mesh(wheelGeo, tireMat)
-  frontW.position.set(0, 0.36, -0.58)
+  frontW.position.set(0, 0.35, -0.56)
   g.add(frontW)
   const rearW = new THREE.Mesh(wheelGeo, tireMat)
-  rearW.position.set(0, 0.36, 0.56)
+  rearW.position.set(0, 0.35, 0.54)
   g.add(rearW)
 
-  const tube = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.42, 1.05), accentMat)
-  tube.position.set(0, 0.64, 0)
+  const tube = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.4, 1.02), accentMat)
+  tube.position.set(0, 0.62, 0)
   g.add(tube)
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.54, 0.24), pedMat)
-  torso.position.set(0, 1.24, 0.06)
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.52, 0.22), riderMat)
+  torso.position.set(0, 1.22, 0.06)
   torso.rotation.x = 0.48
   g.add(torso)
 
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 10), accentMat)
-  head.position.set(0, 1.56, -0.14)
+  head.position.set(0, 1.54, -0.14)
   g.add(head)
 
   const rearLight = new THREE.Mesh(
-    new THREE.SphereGeometry(0.05, 6, 6),
+    new THREE.SphereGeometry(0.055, 6, 6),
     new THREE.MeshBasicMaterial({ color: 0xef4444 }),
   )
-  rearLight.position.set(0, 0.82, 0.56)
+  rearLight.position.set(0, 0.82, 0.54)
   g.add(rearLight)
 
   return g
@@ -329,32 +355,33 @@ export function createPortUnionWorldEngine(
   renderer.shadowMap.enabled = !isSoftwareWebGL
   renderer.shadowMap.type = THREE.PCFShadowMap
   renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.05
+  renderer.toneMappingExposure = 0.94
   renderer.outputColorSpace = THREE.SRGBColorSpace
 
   const initPalette = getFsdPalette(false)
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(initPalette.skyHex)
-  scene.fog = new THREE.FogExp2(initPalette.fogHex, initPalette.fogDensity)
+  // Linear horizon fog: 0..85m is 100% razor-sharp zero fog, smooth fade from 85..255m!
+  scene.fog = new THREE.Fog(initPalette.fogHex, initPalette.fogNear, initPalette.fogFar)
 
   const camera = new THREE.PerspectiveCamera(
-    44,
+    38,
     (canvas.clientWidth || 640) / Math.max(1, canvas.clientHeight || 720),
     0.15,
     420,
   )
 
-  // Procedural Apple/Tesla Studio RoomEnvironment (0ms, 0 network bytes, gorgeous car clearcoat!)
   const pmrem = new THREE.PMREMGenerator(renderer)
   let studioEnvTex: THREE.Texture | null = null
   if (!isSoftwareWebGL) {
     const roomEnv = new RoomEnvironment()
     studioEnvTex = pmrem.fromScene(roomEnv, 0.04).texture
     scene.environment = studioEnvTex
+    scene.environmentIntensity = 0.55
     roomEnv.dispose()
   }
 
-  // Clean 3-Point Studio Lighting (Tesla FSD Soft Overcast Overhead Key + Hemisphere Fill)
+  // Calibrated Studio Lighting (Crisp contrast — zero blown-out whitewash!)
   const hemiLight = new THREE.HemisphereLight(
     initPalette.hemiSkyHex,
     initPalette.hemiGroundHex,
@@ -378,39 +405,34 @@ export function createPortUnionWorldEngine(
   const worldHandles: BuiltWorldHandles = buildPortUnion3DWorld(scene)
   worldHandles.setRoutePolyline(initialRoute, initialRightLanePoints)
 
-  // Shared Tesla FSD Frosted Ceramic Materials (updated dynamically in <1ms on Day <-> Dark!)
+  // Shared High-Contrast Tesla FSD Ceramic Traffic Materials (instant Day <-> Dark switch!)
   const fsdTrafficBodyMat = new THREE.MeshPhysicalMaterial({
     color: initPalette.trafficBodyHex,
-    metalness: 0.14,
-    roughness: 0.34,
-    clearcoat: 0.45,
-    clearcoatRoughness: 0.22,
+    metalness: 0.16,
+    roughness: 0.3,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.18,
   })
   const fsdTrafficGlassMat = new THREE.MeshPhysicalMaterial({
     color: initPalette.trafficGlassHex,
-    roughness: 0.12,
-    metalness: 0.15,
-    clearcoat: 0.85,
+    roughness: 0.08,
+    metalness: 0.18,
+    clearcoat: 0.9,
   })
   const fsdBusBodyMat = new THREE.MeshPhysicalMaterial({
     color: initPalette.busBodyHex,
-    metalness: 0.1,
-    roughness: 0.32,
-    clearcoat: 0.4,
-  })
-  const fsdPedMat = new THREE.MeshStandardMaterial({
-    color: initPalette.pedestrianHex,
-    roughness: 0.65,
-    metalness: 0.08,
+    metalness: 0.12,
+    roughness: 0.28,
+    clearcoat: 0.45,
   })
   const contactShadowMat = new THREE.MeshBasicMaterial({
     map: createContactShadowTexture(),
     transparent: true,
     depthWrite: false,
-    opacity: 0.82,
+    opacity: 0.85,
   })
 
-  // Asset Loading (Player Studio GLB + Optional Tesla Model S + Delivery Truck + Rigged Pedestrian)
+  // Asset Loading (Default: Real Tesla Model S GLB! Zero pedestrian GLB bloat!)
   const assets: LoadedAssets = {}
   const dracoLoader = new DRACOLoader()
   dracoLoader.setDecoderPath('/draco/')
@@ -418,19 +440,18 @@ export function createPortUnionWorldEngine(
   gltfLoader.setDRACOLoader(dracoLoader)
 
   let activeIsDark = false
-  let activeVehicleId: PlayerVehicleId = 'coupe'
+  let activeVehicleId: PlayerVehicleId = 'tesla'
   let playerRig: PlayerCarRig | null = null
   const trafficPool = new Map<string, THREE.Group>()
-  const pedPool = new Map<string, PedInstance>()
-  let teslaLoading = false
+  let coupeLoading = false
 
-  function ensureTeslaLoaded() {
-    if (assets.tesla || teslaLoading) return
-    teslaLoading = true
-    gltfLoader.load('/assets/models/car_tesla.glb', (gltf) => {
-      assets.tesla = normalizeVehicleGLB(gltf.scene, 4.5, 0)
-      if (activeVehicleId === 'tesla') {
-        playerRig = buildPlayerRig('tesla')
+  function ensureCoupeLoaded() {
+    if (assets.coupe || coupeLoading) return
+    coupeLoading = true
+    gltfLoader.load('/assets/models/car_sports.glb', (gltf) => {
+      assets.coupe = normalizeVehicleGLB(gltf.scene, 4.25, 0, 1.8)
+      if (activeVehicleId === 'coupe' || activeVehicleId === 'hatchback') {
+        playerRig = buildPlayerRig(activeVehicleId)
       }
     })
   }
@@ -441,7 +462,7 @@ export function createPortUnionWorldEngine(
     const p = getFsdPalette(isDark)
 
     scene.background = new THREE.Color(p.skyHex)
-    scene.fog = new THREE.FogExp2(p.fogHex, p.fogDensity)
+    scene.fog = new THREE.Fog(p.fogHex, p.fogNear, p.fogFar)
     sunLight.intensity = p.sunIntensity
     hemiLight.color.setHex(p.hemiSkyHex)
     hemiLight.groundColor.setHex(p.hemiGroundHex)
@@ -450,12 +471,10 @@ export function createPortUnionWorldEngine(
 
     worldHandles.applyFsdTheme(isDark)
 
-    // Sync frosted Tesla FSD ceramic vehicle & pedestrian materials cleanly
     fsdTrafficBodyMat.color.setHex(p.trafficBodyHex)
     fsdTrafficGlassMat.color.setHex(p.trafficGlassHex)
     fsdBusBodyMat.color.setHex(p.busBodyHex)
-    fsdPedMat.color.setHex(p.pedestrianHex)
-    contactShadowMat.opacity = isDark ? 0.55 : 0.82
+    contactShadowMat.opacity = isDark ? 0.62 : 0.85
   }
 
   function buildPlayerRig(vehicleId: PlayerVehicleId): PlayerCarRig {
@@ -470,8 +489,7 @@ export function createPortUnionWorldEngine(
     const taillightMats: THREE.MeshStandardMaterial[] = []
     const signalMats: THREE.MeshStandardMaterial[] = []
 
-    // Ground contact shadow beneath hero car (anchors car crisply on both Day & Dark studio floor!)
-    const heroShadow = new THREE.Mesh(new THREE.PlaneGeometry(2.65, 5.45), contactShadowMat)
+    const heroShadow = new THREE.Mesh(new THREE.PlaneGeometry(2.35, 4.9), contactShadowMat)
     heroShadow.rotation.x = -Math.PI / 2
     heroShadow.position.y = 0.035
     root.add(heroShadow)
@@ -482,7 +500,7 @@ export function createPortUnionWorldEngine(
     if (sourceModel) {
       const carClone = sourceModel.clone(true)
       if (isMidnightSedan) {
-        carClone.scale.set(1.0, 1.08, 0.97)
+        carClone.scale.set(1.0, 1.07, 0.98)
       }
       const frontRawNodes: THREE.Object3D[] = []
       carClone.traverse((child) => {
@@ -491,11 +509,10 @@ export function createPortUnionWorldEngine(
           child.receiveShadow = true
           const mat = child.material as THREE.MeshStandardMaterial
           if (mat && mat.name === 'Body_Color') {
-            // Iconic Tesla Studio Pearl White (or Midnight Silver Metallic for Sedan option)
             child.material = new THREE.MeshPhysicalMaterial({
-              color: isMidnightSedan ? 0x334155 : 0xffffff,
-              metalness: isMidnightSedan ? 0.5 : 0.18,
-              roughness: 0.12,
+              color: isMidnightSedan ? 0x334155 : 0xf8fafc,
+              metalness: isMidnightSedan ? 0.5 : 0.2,
+              roughness: 0.14,
               clearcoat: 1.0,
               clearcoatRoughness: 0.04,
             })
@@ -505,7 +522,7 @@ export function createPortUnionWorldEngine(
               metalness: 0.15,
               roughness: 0.04,
               transparent: true,
-              opacity: 0.86,
+              opacity: 0.88,
               clearcoat: 1.0,
             })
           } else if (mat && mat.name === 'Taillight_Glass') {
@@ -544,48 +561,53 @@ export function createPortUnionWorldEngine(
 
       root.add(carClone)
     } else {
-      const ph = new THREE.Mesh(
-        new THREE.BoxGeometry(1.88, 1.32, 4.55),
-        new THREE.MeshPhysicalMaterial({ color: 0xffffff, clearcoat: 1, roughness: 0.16 }),
-      )
-      ph.position.y = 0.7
-      ph.castShadow = true
+      // Sleek sculpted Tesla-proportioned instant placeholder while car_tesla.glb streams in
+      const ph = buildTeslaFsdTrafficCar('sedan', 0xffffff)
       root.add(ph)
     }
 
-    const brakeLightPointL = new THREE.PointLight(0xff2222, 0, 4.5)
-    brakeLightPointL.position.set(-0.72, 0.78, 2.42)
+    const brakeLightPointL = new THREE.PointLight(0xff2222, 0, 4.2)
+    brakeLightPointL.position.set(-0.62, 0.72, 2.25)
     root.add(brakeLightPointL)
 
-    const brakeLightPointR = new THREE.PointLight(0xff2222, 0, 4.5)
-    brakeLightPointR.position.set(0.72, 0.78, 2.42)
+    const brakeLightPointR = new THREE.PointLight(0xff2222, 0, 4.2)
+    brakeLightPointR.position.set(0.62, 0.72, 2.25)
     root.add(brakeLightPointR)
 
+    const signalPointL = new THREE.PointLight(0xf59e0b, 0, 3.2)
+    signalPointL.position.set(-0.78, 0.72, 2.15)
+    root.add(signalPointL)
+
+    const signalPointR = new THREE.PointLight(0xf59e0b, 0, 3.2)
+    signalPointR.position.set(0.78, 0.72, 2.15)
+    root.add(signalPointR)
+
+    // Sleek recessed OEM amber LED tucked cleanly inside the Tesla taillight cluster (ZERO fender overhang!)
     let flushSignalLeft: THREE.Mesh | null = null
     let flushSignalRight: THREE.Mesh | null = null
     if (vehicleId === 'tesla') {
-      const barGeo = new THREE.BoxGeometry(0.24, 0.045, 0.025)
-      const barMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+      const barGeo = new THREE.BoxGeometry(0.11, 0.032, 0.018)
+      const barMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
       flushSignalLeft = new THREE.Mesh(barGeo, barMat)
-      flushSignalLeft.position.set(-0.68, 0.82, 2.18)
+      flushSignalLeft.position.set(-0.54, 0.75, 2.02)
       flushSignalLeft.visible = false
       root.add(flushSignalLeft)
 
       flushSignalRight = new THREE.Mesh(barGeo, barMat)
-      flushSignalRight.position.set(0.68, 0.82, 2.18)
+      flushSignalRight.position.set(0.54, 0.75, 2.02)
       flushSignalRight.visible = false
       root.add(flushSignalRight)
     }
 
-    const headlightLeft = new THREE.SpotLight(0xfffbeb, 0, 44, Math.PI / 5, 0.55, 1.4)
-    headlightLeft.position.set(-0.72, 0.75, -2.1)
-    headlightLeft.target.position.set(-0.6, 0, -18)
+    const headlightLeft = new THREE.SpotLight(0xfffbeb, 0, 46, Math.PI / 5, 0.55, 1.4)
+    headlightLeft.position.set(-0.64, 0.7, -2.0)
+    headlightLeft.target.position.set(-0.55, 0, -18)
     root.add(headlightLeft)
     root.add(headlightLeft.target)
 
-    const headlightRight = new THREE.SpotLight(0xfffbeb, 0, 44, Math.PI / 5, 0.55, 1.4)
-    headlightRight.position.set(0.72, 0.75, -2.1)
-    headlightRight.target.position.set(0.6, 0, -18)
+    const headlightRight = new THREE.SpotLight(0xfffbeb, 0, 46, Math.PI / 5, 0.55, 1.4)
+    headlightRight.position.set(0.64, 0.7, -2.0)
+    headlightRight.target.position.set(0.55, 0, -18)
     root.add(headlightRight)
     root.add(headlightRight.target)
 
@@ -598,6 +620,8 @@ export function createPortUnionWorldEngine(
       signalMats,
       brakeLightPointL,
       brakeLightPointR,
+      signalPointL,
+      signalPointR,
       flushSignalLeft,
       flushSignalRight,
       headlightLeft,
@@ -605,126 +629,107 @@ export function createPortUnionWorldEngine(
     }
   }
 
-  playerRig = buildPlayerRig(activeVehicleId)
-
-  gltfLoader.load('/assets/models/car_sports.glb', (gltf) => {
-    assets.coupe = normalizeVehicleGLB(gltf.scene, 4.6, 0)
-    if (activeVehicleId === 'coupe' || activeVehicleId === 'hatchback') {
-      playerRig = buildPlayerRig(activeVehicleId)
-    }
-    onAssetsLoaded?.()
-  })
-
-  gltfLoader.load('/assets/models/truck_delivery.glb', (gltf) => {
-    const normalized = normalizeVehicleGLB(gltf.scene, 6.0, -Math.PI / 2)
-    // Apply uniform Tesla FSD frosted ceramic shading to delivery truck
-    normalized.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        obj.material = fsdTrafficBodyMat
-      }
-    })
-    assets.truck = normalized
-  })
-
-  gltfLoader.load('/assets/models/pedestrian_walk.glb', (gltf) => {
-    const walkClip =
-      gltf.animations.find((a) => a.name.toLowerCase().includes('walk')) ??
-      gltf.animations[0] ??
-      null
-    assets.pedestrian = { scene: gltf.scene, walkClip }
-  })
-
   /**
-   * Sculpted Tesla FSD Frosted Ceramic Traffic Silhouette (Sedan / SUV / Hatchback).
-   * Shared dynamic ceramic-gray body & smoked glass materials + crisp red LED lightbars + contact shadow!
+   * Sculpted Tesla FSD Ceramic Traffic Silhouette (Sedan / SUV / Hatchback).
+   * Sized to authentic Toronto commuter dimensions (4.15–4.45m length, ~1.74m width)
+   * with crisp smoked windows, glowing red LED lightbar, headlights & contact shadow!
    */
-  function buildTeslaFsdTrafficCar(kind: TrafficActor['kind']): THREE.Group {
+  function buildTeslaFsdTrafficCar(
+    kind: TrafficActor['kind'],
+    overrideColor?: number,
+  ): THREE.Group {
     const isSuv = kind === 'suv'
     const isHatch = kind === 'hatchback'
     const g = new THREE.Group()
 
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75 })
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.88 })
+    const bodyMaterial =
+      overrideColor !== undefined
+        ? new THREE.MeshPhysicalMaterial({
+            color: overrideColor,
+            metalness: 0.16,
+            roughness: 0.2,
+            clearcoat: 1.0,
+          })
+        : fsdTrafficBodyMat
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x26303e, roughness: 0.72 })
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x161b24, roughness: 0.88 })
     const rimMat = new THREE.MeshStandardMaterial({
       color: 0xdbe2ec,
       metalness: 0.55,
-      roughness: 0.3,
+      roughness: 0.28,
     })
 
-    const bodyLen = isSuv ? 4.65 : isHatch ? 4.25 : 4.6
+    const bodyLen = isSuv ? 4.4 : isHatch ? 4.05 : 4.35
     const halfL = bodyLen / 2
 
-    // Soft ground contact shadow
-    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.45, bodyLen + 0.7), contactShadowMat)
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.3, bodyLen + 0.65), contactShadowMat)
     shadow.rotation.x = -Math.PI / 2
     shadow.position.y = 0.03
     g.add(shadow)
 
-    // Sculpted side profile
     const profile = new THREE.Shape()
     if (isSuv) {
-      profile.moveTo(-halfL, 0.36)
-      profile.lineTo(-halfL + 0.14, 0.94)
-      profile.lineTo(-halfL + 1.18, 1.04)
-      profile.lineTo(-halfL + 1.82, 1.66)
-      profile.lineTo(halfL - 0.52, 1.66)
-      profile.lineTo(halfL - 0.08, 1.08)
-      profile.lineTo(halfL, 0.42)
-      profile.lineTo(-halfL, 0.36)
+      profile.moveTo(-halfL, 0.34)
+      profile.lineTo(-halfL + 0.14, 0.9)
+      profile.lineTo(-halfL + 1.12, 1.0)
+      profile.lineTo(-halfL + 1.72, 1.6)
+      profile.lineTo(halfL - 0.48, 1.6)
+      profile.lineTo(halfL - 0.08, 1.04)
+      profile.lineTo(halfL, 0.4)
+      profile.lineTo(-halfL, 0.34)
     } else if (isHatch) {
-      profile.moveTo(-halfL, 0.3)
-      profile.lineTo(-halfL + 0.14, 0.8)
-      profile.lineTo(-halfL + 1.12, 0.9)
-      profile.lineTo(-halfL + 1.78, 1.44)
-      profile.lineTo(halfL - 0.68, 1.42)
-      profile.lineTo(halfL - 0.08, 0.92)
-      profile.lineTo(halfL, 0.36)
-      profile.lineTo(-halfL, 0.3)
-    } else {
       profile.moveTo(-halfL, 0.28)
       profile.lineTo(-halfL + 0.14, 0.78)
-      profile.lineTo(-halfL + 1.24, 0.9)
-      profile.lineTo(-halfL + 1.9, 1.42)
-      profile.lineTo(halfL - 1.28, 1.42)
-      profile.lineTo(halfL - 0.56, 0.96)
-      profile.lineTo(halfL - 0.06, 0.88)
+      profile.lineTo(-halfL + 1.06, 0.88)
+      profile.lineTo(-halfL + 1.68, 1.4)
+      profile.lineTo(halfL - 0.62, 1.38)
+      profile.lineTo(halfL - 0.08, 0.88)
       profile.lineTo(halfL, 0.34)
       profile.lineTo(-halfL, 0.28)
+    } else {
+      profile.moveTo(-halfL, 0.26)
+      profile.lineTo(-halfL + 0.14, 0.76)
+      profile.lineTo(-halfL + 1.18, 0.88)
+      profile.lineTo(-halfL + 1.82, 1.38)
+      profile.lineTo(halfL - 1.2, 1.38)
+      profile.lineTo(halfL - 0.52, 0.94)
+      profile.lineTo(halfL - 0.06, 0.86)
+      profile.lineTo(halfL, 0.32)
+      profile.lineTo(-halfL, 0.26)
     }
     profile.closePath()
 
-    const bodyW = isSuv ? 1.72 : 1.66
+    const bodyW = isSuv ? 1.62 : 1.56
     const bodyGeo = new THREE.ExtrudeGeometry(profile, {
       depth: bodyW,
       bevelEnabled: true,
-      bevelThickness: 0.11,
-      bevelSize: 0.08,
+      bevelThickness: 0.1,
+      bevelSize: 0.075,
       bevelSegments: 2,
     })
     bodyGeo.translate(0, 0, -bodyW / 2)
     bodyGeo.rotateY(-Math.PI / 2)
-    const bodyMesh = new THREE.Mesh(bodyGeo, fsdTrafficBodyMat)
+    const bodyMesh = new THREE.Mesh(bodyGeo, bodyMaterial)
     bodyMesh.castShadow = true
     bodyMesh.receiveShadow = true
     g.add(bodyMesh)
 
-    // Recessed dark greenhouse glazing
     const cabinShape = new THREE.Shape()
     if (isSuv) {
-      cabinShape.moveTo(-halfL + 1.26, 1.06)
-      cabinShape.lineTo(-halfL + 1.84, 1.58)
-      cabinShape.lineTo(halfL - 0.56, 1.58)
-      cabinShape.lineTo(halfL - 0.16, 1.08)
+      cabinShape.moveTo(-halfL + 1.2, 1.02)
+      cabinShape.lineTo(-halfL + 1.75, 1.52)
+      cabinShape.lineTo(halfL - 0.52, 1.52)
+      cabinShape.lineTo(halfL - 0.15, 1.04)
     } else if (isHatch) {
-      cabinShape.moveTo(-halfL + 1.18, 0.92)
-      cabinShape.lineTo(-halfL + 1.8, 1.36)
-      cabinShape.lineTo(halfL - 0.7, 1.35)
-      cabinShape.lineTo(halfL - 0.18, 0.94)
+      cabinShape.moveTo(-halfL + 1.12, 0.9)
+      cabinShape.lineTo(-halfL + 1.72, 1.32)
+      cabinShape.lineTo(halfL - 0.65, 1.31)
+      cabinShape.lineTo(halfL - 0.16, 0.9)
     } else {
-      cabinShape.moveTo(-halfL + 1.3, 0.92)
-      cabinShape.lineTo(-halfL + 1.92, 1.36)
-      cabinShape.lineTo(halfL - 1.3, 1.36)
-      cabinShape.lineTo(halfL - 0.62, 0.98)
+      cabinShape.moveTo(-halfL + 1.24, 0.9)
+      cabinShape.lineTo(-halfL + 1.84, 1.32)
+      cabinShape.lineTo(halfL - 1.22, 1.32)
+      cabinShape.lineTo(halfL - 0.58, 0.95)
     }
     cabinShape.closePath()
     const glassW = bodyW + 0.04
@@ -734,35 +739,34 @@ export function createPortUnionWorldEngine(
     g.add(new THREE.Mesh(glassGeo, fsdTrafficGlassMat))
 
     for (const sx of [-1, 1]) {
-      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 0.13), fsdTrafficBodyMat)
-      mirror.position.set(sx * (bodyW / 2 + 0.12), isSuv ? 1.1 : 0.96, -0.5)
+      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.12), bodyMaterial)
+      mirror.position.set(sx * (bodyW / 2 + 0.11), isSuv ? 1.06 : 0.94, -0.46)
       g.add(mirror)
     }
 
-    // Crisp LED headlights & glowing red taillights (brighten on braking!)
     const hlMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb })
-    const tlMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 })
-    const lightY = isSuv ? 0.84 : 0.72
-    for (const sx of [-0.62, 0.62]) {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.12, 0.07), hlMat)
+    const tlMat = new THREE.MeshBasicMaterial({ color: 0xef4444 })
+    const lightY = isSuv ? 0.8 : 0.7
+    for (const sx of [-0.58, 0.58]) {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.11, 0.07), hlMat)
       hl.position.set(sx, lightY, -halfL - 0.03)
       g.add(hl)
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.13, 0.07), tlMat)
-      tl.position.set(sx, lightY + 0.06, halfL + 0.04)
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.07), tlMat)
+      tl.position.set(sx, lightY + 0.05, halfL + 0.04)
       g.add(tl)
     }
-    const rearStrip = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.04, 0.05), tlMat)
-    rearStrip.position.set(0, lightY + 0.06, halfL + 0.05)
+    const rearStrip = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.04, 0.05), tlMat)
+    rearStrip.position.set(0, lightY + 0.05, halfL + 0.05)
     g.add(rearStrip)
     g.userData.brakeMat = tlMat
 
-    const wheelR = isSuv ? 0.38 : 0.34
-    const tireGeo = new THREE.CylinderGeometry(wheelR, wheelR, 0.24, 14)
+    const wheelR = isSuv ? 0.36 : 0.32
+    const tireGeo = new THREE.CylinderGeometry(wheelR, wheelR, 0.22, 14)
     tireGeo.rotateZ(Math.PI / 2)
-    const rimGeo = new THREE.CylinderGeometry(wheelR * 0.64, wheelR * 0.64, 0.255, 10)
+    const rimGeo = new THREE.CylinderGeometry(wheelR * 0.64, wheelR * 0.64, 0.235, 10)
     rimGeo.rotateZ(Math.PI / 2)
-    const axleZ = isSuv ? 1.44 : isHatch ? 1.32 : 1.42
-    const trackX = bodyW / 2 + 0.04
+    const axleZ = isSuv ? 1.36 : isHatch ? 1.24 : 1.34
+    const trackX = bodyW / 2 + 0.03
     for (const [wx, wz] of [
       [-trackX, -axleZ],
       [trackX, -axleZ],
@@ -777,24 +781,44 @@ export function createPortUnionWorldEngine(
       g.add(rim)
     }
 
-    // Subtle dark front grille strip
-    const grille = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.22, 0.07), trimMat)
-    grille.position.set(0, isSuv ? 0.62 : 0.52, -halfL - 0.04)
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.2, 0.07), trimMat)
+    grille.position.set(0, isSuv ? 0.6 : 0.5, -halfL - 0.04)
     g.add(grille)
 
     return g
   }
+
+  playerRig = buildPlayerRig(activeVehicleId)
+
+  // Priority 1 Immediate Load: Real Tesla Model S GLB!
+  gltfLoader.load('/assets/models/car_tesla.glb', (gltf) => {
+    assets.tesla = normalizeVehicleGLB(gltf.scene, 4.25, 0, 1.8)
+    if (activeVehicleId === 'tesla') {
+      playerRig = buildPlayerRig('tesla')
+    }
+    onAssetsLoaded?.()
+  })
+
+  gltfLoader.load('/assets/models/truck_delivery.glb', (gltf) => {
+    const normalized = normalizeVehicleGLB(gltf.scene, 5.8, -Math.PI / 2, 2.2)
+    normalized.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.material = fsdTrafficBodyMat
+      }
+    })
+    assets.truck = normalized
+  })
 
   function spawnTrafficMesh(actor: TrafficActor): THREE.Group {
     if (actor.kind === 'ttc-bus') {
       return buildTeslaFsdTTCBus(fsdBusBodyMat, fsdTrafficGlassMat, contactShadowMat)
     }
     if (actor.kind === 'cyclist') {
-      return buildTeslaFsdCyclist(fsdPedMat)
+      return buildTeslaFsdCyclist()
     }
     if (actor.id.includes('oncoming-2') && assets.truck) {
       const g = new THREE.Group()
-      const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 6.6), contactShadowMat)
+      const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 6.4), contactShadowMat)
       shadow.rotation.x = -Math.PI / 2
       shadow.position.y = 0.03
       g.add(shadow)
@@ -805,13 +829,13 @@ export function createPortUnionWorldEngine(
   }
 
   let smoothedBearing = 0
-  const cameraPos = new THREE.Vector3(0, 4.5, 9)
-  const cameraLook = new THREE.Vector3(0, 0.4, -14)
+  const cameraPos = new THREE.Vector3(0, 6.5, 13.5)
+  const cameraLook = new THREE.Vector3(0, 0.2, -18.5)
   let cameraInitialized = false
   let lastFrameDistM = -1
   let wheelSpinRad = 0
   let lastTrafficAssetKey = ''
-  let lastFov = 44
+  let lastFov = 38
   let nextAllowedRenderMs = 0
   let lastRenderedCamStyle: DriveCameraStyle = 'chase'
   let lastRenderedVehicle: PlayerVehicleId = activeVehicleId
@@ -843,11 +867,10 @@ export function createPortUnionWorldEngine(
 
     if (isDark !== activeIsDark) applyThemeLighting(theme)
 
-    worldHandles.updateAheadGuidance(frame.distanceM)
-
-    // 1. Update Hero Vehicle Position, Elevation, Heading, Slope Pitch, Front Wheels & Lights
+    // 1. Update Hero Tesla Position, Elevation, Heading, Slope Pitch, Steering & Lights
     const [px, pz] = lngLatToWorldXZ(frame.position)
     const py = getElevationAtXZ(px, pz)
+    worldHandles.updateAheadGuidance(frame.distanceM, px, pz)
     if (!cameraInitialized || jumpedDistance) {
       smoothedBearing = frame.bearing
       cameraInitialized = false
@@ -893,16 +916,18 @@ export function createPortUnionWorldEngine(
 
       const braking = frame.isBraking || frame.gear === 'P'
       for (const m of playerRig.taillightMats) {
-        m.emissiveIntensity = braking ? 4.2 : isDark ? 1.4 : 0.6
+        m.emissiveIntensity = braking ? 4.2 : isDark ? 1.4 : 0.65
       }
-      playerRig.brakeLightPointL.intensity = braking ? 2.8 : 0
-      playerRig.brakeLightPointR.intensity = braking ? 2.8 : 0
+      playerRig.brakeLightPointL.intensity = braking ? 2.6 : 0
+      playerRig.brakeLightPointR.intensity = braking ? 2.6 : 0
 
       const blinkOn = Math.floor(performance.now() / 340) % 2 === 0
       const leftSig = blinkOn && (frame.signal === 'left' || frame.signal === 'hazard')
       const rightSig = blinkOn && (frame.signal === 'right' || frame.signal === 'hazard')
       if (playerRig.flushSignalLeft) playerRig.flushSignalLeft.visible = leftSig
       if (playerRig.flushSignalRight) playerRig.flushSignalRight.visible = rightSig
+      playerRig.signalPointL.intensity = leftSig ? 2.2 : 0
+      playerRig.signalPointR.intensity = rightSig ? 2.2 : 0
       for (const sm of playerRig.signalMats) {
         sm.emissiveIntensity = leftSig || rightSig ? 5.0 : 0
       }
@@ -912,7 +937,6 @@ export function createPortUnionWorldEngine(
       playerRig.headlightRight.intensity = hlIntensity
     }
 
-    // Focused Soft Studio Key Light tracking Hero Car
     sunLight.position.set(px + 28, py + 62, pz + 24)
     sunLight.target.position.set(px, py, pz)
     sunLight.target.updateMatrixWorld()
@@ -944,7 +968,7 @@ export function createPortUnionWorldEngine(
         mesh.userData.brakeMat.color.setHex(actor.isBraking ? 0xff2b2b : 0xb91c1c)
       }
       if (mesh.userData.yieldRingMat instanceof THREE.MeshBasicMaterial) {
-        mesh.userData.yieldRingMat.opacity = actor.isBraking ? 0.52 : 0
+        mesh.userData.yieldRingMat.opacity = actor.isBraking ? 0.55 : 0
       }
     }
     for (const [id, mesh] of trafficPool) {
@@ -954,58 +978,7 @@ export function createPortUnionWorldEngine(
       }
     }
 
-    // 3. Sync Minimalist Tesla FSD Pedestrians on Crosswalks
-    for (const ped of world.pedestrians as readonly PedestrianActor[]) {
-      let inst = pedPool.get(ped.id)
-      if (!inst && assets.pedestrian) {
-        const group = new THREE.Group()
-        const clone = SkeletonUtils.clone(assets.pedestrian.scene) as THREE.Group
-        clone.scale.setScalar(ped.heightScale)
-        clone.traverse((o) => {
-          if (o instanceof THREE.Mesh) {
-            o.castShadow = true
-            o.material = fsdPedMat
-          }
-        })
-        group.add(clone)
-
-        // Subtle Tesla ground ring beneath pedestrian for high-contrast crosswalk detection
-        const pedRing = new THREE.Mesh(
-          new THREE.RingGeometry(0.28, 0.36, 16),
-          new THREE.MeshBasicMaterial({
-            color: 0x3b82f6,
-            transparent: true,
-            opacity: 0.4,
-            side: THREE.DoubleSide,
-          }),
-        )
-        pedRing.rotation.x = -Math.PI / 2
-        pedRing.position.y = 0.06
-        group.add(pedRing)
-
-        const mixer = new THREE.AnimationMixer(clone)
-        if (assets.pedestrian.walkClip) {
-          const action = mixer.clipAction(assets.pedestrian.walkClip)
-          action.play()
-        }
-        scene.add(group)
-        inst = { root: group, mixer }
-        pedPool.set(ped.id, inst)
-      }
-      if (inst) {
-        const [gx, gz] = lngLatToWorldXZ(ped.position)
-        const gy = getElevationAtXZ(gx, gz)
-        const distToPlayer = Math.hypot(gx - px, gz - pz)
-        inst.root.visible = distToPlayer < 170
-        inst.root.position.set(gx, gy, gz)
-        inst.root.rotation.y = -(ped.bearing * Math.PI) / 180 + Math.PI
-        if (inst.mixer && distToPlayer < 130) {
-          inst.mixer.update(ped.isCrossing ? deltaSec * 1.1 : 0)
-        }
-      }
-    }
-
-    // 4. Sync Working Overhead Traffic Lights
+    // 3. Sync Working Overhead Traffic Lights
     const firstLight = world.props.find((p) => p.kind === 'traffic-light')
     for (const tl of worldHandles.trafficLights) {
       tl.redMat.color.setHex(firstLight?.lightState === 'red' ? 0xff2b2b : 0x3b0a0a)
@@ -1013,7 +986,7 @@ export function createPortUnionWorldEngine(
       tl.greenMat.color.setHex(firstLight?.lightState === 'green' ? 0x22c55e : 0x052e16)
     }
 
-    // 5. Authentic Tesla FSD Elevated Vantage Camera (Frames hero car in lower third + surrounding lanes!)
+    // 4. Authentic Pulled-Back Tesla v12 FSD Camera (Compact hero Tesla + full multi-lane traffic view!)
     const fwdX = -Math.sin(yawRad)
     const fwdZ = -Math.cos(yawRad)
     const rightX = Math.cos(yawRad)
@@ -1022,19 +995,19 @@ export function createPortUnionWorldEngine(
     const isNarrow = camera.aspect < 0.85
     const desiredPos = new THREE.Vector3()
     const desiredLook = new THREE.Vector3()
-    let targetFov = 44
+    let targetFov = 38
 
     if (cameraStyle === 'driver') {
-      desiredPos.set(px - rightX * 0.34 + fwdX * 0.45, py + 1.44, pz - rightZ * 0.34 + fwdZ * 0.45)
-      desiredLook.set(px + fwdX * 36, py + 1.05, pz + fwdZ * 36)
-      targetFov = isNarrow ? 62 : 54
+      desiredPos.set(px - rightX * 0.34 + fwdX * 0.45, py + 1.38, pz - rightZ * 0.34 + fwdZ * 0.45)
+      desiredLook.set(px + fwdX * 36, py + 1.0, pz + fwdZ * 36)
+      targetFov = isNarrow ? 60 : 52
     } else {
-      // Signature elevated Tesla FSD camera showing car + adjacent lanes + traffic ahead cleanly!
-      const dist = isNarrow ? 9.8 : 9.0
-      const height = isNarrow ? 4.65 : 4.25
+      // Exact Tesla FSD proportions: hero Tesla is crisp & compact (~18% width) showing all lanes + cars around you!
+      const dist = isNarrow ? 14.4 : 13.5
+      const height = isNarrow ? 6.8 : 6.4
       desiredPos.set(px - fwdX * dist, py + height, pz - fwdZ * dist)
-      desiredLook.set(px + fwdX * 14.5, py + 0.15, pz + fwdZ * 14.5)
-      targetFov = isNarrow ? 48 : 44
+      desiredLook.set(px + fwdX * 18.5, py + 0.1, pz + fwdZ * 18.5)
+      targetFov = isNarrow ? 42 : 38
     }
 
     if (Math.abs(targetFov - lastFov) > 0.1) {
@@ -1075,7 +1048,7 @@ export function createPortUnionWorldEngine(
   function setPlayerVehicle(vehicleId: PlayerVehicleId) {
     if (vehicleId === activeVehicleId) return
     activeVehicleId = vehicleId
-    if (vehicleId === 'tesla') ensureTeslaLoaded()
+    if (vehicleId === 'coupe' || vehicleId === 'hatchback') ensureCoupeLoaded()
     playerRig = buildPlayerRig(vehicleId)
   }
 

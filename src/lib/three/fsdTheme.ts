@@ -1,13 +1,14 @@
 /**
- * Pure Tesla FSD v12 Architectural Studio Palettes (Daylight Alabaster & Night Obsidian).
- * Keeps zero-clutter high contrast between matte ground, asphalt lanes, crisp markings,
- * ghosted buildings, ceramic-gray surrounding traffic, and the studio pearl-white hero vehicle.
+ * Calibrated Tesla FSD v12 Architectural Studio Palettes (High-Contrast Daylight & Night Obsidian).
+ * Engineered so Day Mode NEVER washes out to pale white: rich medium-dark slate asphalt makes
+ * white lane lines, amber centerlines, glowing blue FSD path, and satin ceramic cars POP crisply!
  */
 export interface FsdPalette {
   readonly isDark: boolean
   readonly skyHex: number
   readonly fogHex: number
-  readonly fogDensity: number
+  readonly fogNear: number
+  readonly fogFar: number
   readonly groundHex: number
   readonly sidewalkHex: number
   readonly asphaltHex: number
@@ -17,7 +18,6 @@ export interface FsdPalette {
   readonly trafficBodyHex: number
   readonly trafficGlassHex: number
   readonly busBodyHex: number
-  readonly pedestrianHex: number
   readonly poleHex: number
   readonly sunIntensity: number
   readonly hemiIntensity: number
@@ -30,50 +30,50 @@ export interface FsdPalette {
 
 export const TESLA_FSD_DAY: FsdPalette = {
   isDark: false,
-  skyHex: 0xe6ebf1,
-  fogHex: 0xe6ebf1,
-  fogDensity: 0.0062,
-  groundHex: 0xeaeef3,
-  sidewalkHex: 0xdbe0e8,
-  asphaltHex: 0xb9c2ce,
-  buildingHex: 0xcad2de,
-  buildingOpacity: 0.34,
-  buildingEdgeHex: 0x9aa6b8,
-  trafficBodyHex: 0xc7cfd9,
-  trafficGlassHex: 0x475569,
-  busBodyHex: 0xdce2ea,
-  pedestrianHex: 0x475569,
-  poleHex: 0x8a95a5,
-  sunIntensity: 1.85,
-  hemiIntensity: 1.18,
+  skyHex: 0xd8dfe8,
+  fogHex: 0xd8dfe8,
+  fogNear: 85,
+  fogFar: 255,
+  groundHex: 0xcad2de,
+  sidewalkHex: 0xb1bcc9,
+  asphaltHex: 0x4b5563,
+  buildingHex: 0x9aa6b8,
+  buildingOpacity: 0.62,
+  buildingEdgeHex: 0x64748b,
+  trafficBodyHex: 0xe2e8f0,
+  trafficGlassHex: 0x1e293b,
+  busBodyHex: 0xf1f5f9,
+  poleHex: 0x526071,
+  sunIntensity: 1.05,
+  hemiIntensity: 0.68,
   hemiSkyHex: 0xffffff,
-  hemiGroundHex: 0xdbe2ec,
-  exposure: 1.05,
-  lampBulbHex: 0xcbd5e1,
+  hemiGroundHex: 0xb8c4d4,
+  exposure: 0.94,
+  lampBulbHex: 0xe2e8f0,
   fsdPathColor: '#2563eb',
 }
 
 export const TESLA_FSD_DARK: FsdPalette = {
   isDark: true,
-  skyHex: 0x13171f,
-  fogHex: 0x13171f,
-  fogDensity: 0.0068,
-  groundHex: 0x171c25,
-  sidewalkHex: 0x222936,
-  asphaltHex: 0x2d3543,
-  buildingHex: 0x2a3342,
-  buildingOpacity: 0.38,
+  skyHex: 0x11151d,
+  fogHex: 0x11151d,
+  fogNear: 85,
+  fogFar: 255,
+  groundHex: 0x161c26,
+  sidewalkHex: 0x222a38,
+  asphaltHex: 0x2f3847,
+  buildingHex: 0x2a3444,
+  buildingOpacity: 0.56,
   buildingEdgeHex: 0x475569,
-  trafficBodyHex: 0x6b778a,
-  trafficGlassHex: 0x111827,
-  busBodyHex: 0x7c889b,
-  pedestrianHex: 0x94a3b8,
+  trafficBodyHex: 0x8d99ad,
+  trafficGlassHex: 0x0f172a,
+  busBodyHex: 0x94a3b8,
   poleHex: 0x64748b,
-  sunIntensity: 0.65,
-  hemiIntensity: 0.68,
+  sunIntensity: 0.72,
+  hemiIntensity: 0.58,
   hemiSkyHex: 0x93c5fd,
   hemiGroundHex: 0x0f172a,
-  exposure: 0.98,
+  exposure: 0.96,
   lampBulbHex: 0xfde68a,
   fsdPathColor: '#3b82f6',
 }
