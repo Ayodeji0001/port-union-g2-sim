@@ -179,6 +179,20 @@ function computeSmoothedKinematics(
     lateralOffsetM = lateralOffsetM + (2.78 - lateralOffsetM) * pullIn
   }
 
+  // 3. Keep all 4 tires strictly inside asphalt around sharp free-flowing 90° residential right turns (e.g. Tideswell -> Durness)
+  //    Independent of isDwelling so ZERO lateral jump ever occurs on stop signs!
+  const rightTurnDelta = ((((bearingAhead - bearingNow) % 360) + 540) % 360) - 180
+  if (
+    !isBypassScene &&
+    !ctx.active.dwellSeconds &&
+    lateralOffsetM > 1.8 &&
+    lateralOffsetM < 2.6 &&
+    rightTurnDelta > 26
+  ) {
+    const ease = Math.min(1, (rightTurnDelta - 26) / 38)
+    lateralOffsetM -= ease * 0.45
+  }
+
   return {
     lateralOffsetM,
     wheelSteerDeg: cur.wheelSteerDeg,

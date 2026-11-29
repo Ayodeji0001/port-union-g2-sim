@@ -106,14 +106,14 @@ export function computePlayerKinematics(
       break
     }
     case 'parallel-park': {
-      // Continuous C0 trajectory from curb park (2.78m at d=0) -> smooth pull-out around parked car (+14m) -> 2.15m!
+      // Continuous C0 trajectory from curb park (2.78m at d=0) -> smooth wide pull-out around parked car (+15.5m) -> 2.15m!
       // Independent of isDwelling boolean so starting/ending dwell causes ZERO lateral snap!
-      const pullOut = smoothstep(0, 12.5, distSinceCheckpoint)
-      const returnRight = smoothstep(20, 31, distSinceCheckpoint)
-      if (distSinceCheckpoint <= 20) {
-        lateralOffsetM = 2.78 - pullOut * 1.88 // 2.78m -> 0.90m cleanly clearing parked target (<0.90m/4m slope)
+      const pullOut = smoothstep(0, 13.5, distSinceCheckpoint)
+      const returnRight = smoothstep(22, 33, distSinceCheckpoint)
+      if (distSinceCheckpoint <= 22) {
+        lateralOffsetM = 2.78 - pullOut * 1.98 // 2.78m -> 0.80m (~1m generous visual side gap past parked car!)
       } else {
-        lateralOffsetM = 0.9 + returnRight * 1.25 // 0.90m -> 2.15m back into right lane
+        lateralOffsetM = 0.8 + returnRight * 1.35 // 0.80m -> 2.15m back into right lane
       }
       break
     }
@@ -523,7 +523,7 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
       if (parallelCp) {
         const refSample = sampleRouteAtDistance(
           index,
-          Math.min(index.totalLengthM - 10, parallelCp.distanceM + 14.5),
+          Math.min(index.totalLengthM - 10, parallelCp.distanceM + 15.5),
         )
         traffic.push({
           id: 'parked-parallel-target',
@@ -564,18 +564,12 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
 
         if (spec.pacing === 'lead-ahead') {
           const gap = spec.leadGapM ?? 36
-          // Globally continuous C0 pacing (ZERO mode-switch jumps or teleports at ANY distance/time!)
-          const breathe = 4 * Math.sin(elapsedSec * 0.45 + spec.startDistM * 0.01)
-          const busStopSlowdown =
-            spec.busStopDistM !== undefined
-              ? 8 * Math.exp(-(((playerDistM + gap - spec.busStopDistM) / 28) ** 2))
-              : 0
-          dist = Math.max(spec.minDistM + 18, playerDistM + gap + breathe - busStopSlowdown)
+          // Strictly monotonic forward pacing (ZERO sine-wave oscillation, ZERO reversing when paused/stopped!)
+          dist = Math.max(spec.minDistM + 18, playerDistM + gap)
           if (dist > spec.maxDistM) continue
         } else if (spec.pacing === 'trail-behind') {
           const gap = spec.leadGapM ?? 36
-          const breathe = 4 * Math.cos(elapsedSec * 0.42 + spec.startDistM * 0.01)
-          dist = Math.min(spec.maxDistM - 12, playerDistM - gap - breathe)
+          dist = Math.min(spec.maxDistM - 12, playerDistM - gap)
           if (dist < spec.minDistM) continue
         } else {
           const rawOffset =
