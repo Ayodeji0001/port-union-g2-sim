@@ -968,59 +968,164 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     map: stopTex,
     alphaTest: 0.4,
     roughness: 0.35,
-    emissive: new THREE.Color(0x991b1b),
-    emissiveIntensity: 0.22,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: stopTex,
+    emissiveIntensity: 0.14,
   })
   const allWayFrontMat = new THREE.MeshStandardMaterial({
     map: allWayTex,
     roughness: 0.35,
-    emissive: new THREE.Color(0x991b1b),
-    emissiveIntensity: 0.18,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: allWayTex,
+    emissiveIntensity: 0.14,
   })
-  const max40FrontMat = new THREE.MeshStandardMaterial({ map: max40Tex, roughness: 0.35 })
-  const max60FrontMat = new THREE.MeshStandardMaterial({ map: max60Tex, roughness: 0.35 })
-  const warningSignMats: Record<string, THREE.MeshStandardMaterial> = {
-    'school-zone': new THREE.MeshStandardMaterial({
-      map: schoolZoneTex,
-      alphaTest: 0.4,
-      roughness: 0.32,
-      emissive: new THREE.Color(0x4d7c0f),
-      emissiveIntensity: 0.16,
-    }),
-    'stop-ahead': new THREE.MeshStandardMaterial({
-      map: stopAheadTex,
-      alphaTest: 0.4,
-      roughness: 0.35,
-      emissive: new THREE.Color(0x854d0e),
-      emissiveIntensity: 0.14,
-    }),
-    'hill-grade': new THREE.MeshStandardMaterial({
-      map: hillGradeTex,
-      alphaTest: 0.4,
-      roughness: 0.35,
-      emissive: new THREE.Color(0x854d0e),
-      emissiveIntensity: 0.14,
-    }),
-    'cyclist-share': new THREE.MeshStandardMaterial({
-      map: cyclistShareTex,
-      alphaTest: 0.4,
-      roughness: 0.35,
-      emissive: new THREE.Color(0x854d0e),
-      emissiveIntensity: 0.14,
-    }),
-    'signal-ahead': new THREE.MeshStandardMaterial({
-      map: signalAheadTex,
-      alphaTest: 0.4,
-      roughness: 0.35,
-      emissive: new THREE.Color(0x854d0e),
-      emissiveIntensity: 0.14,
-    }),
-    'ttc-bus-stop': new THREE.MeshStandardMaterial({
-      map: ttcStopTex,
-      alphaTest: 0.4,
-      roughness: 0.35,
-    }),
+  const max40FrontMat = new THREE.MeshStandardMaterial({
+    map: max40Tex,
+    roughness: 0.35,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: max40Tex,
+    emissiveIntensity: 0.06,
+  })
+  const max60FrontMat = new THREE.MeshStandardMaterial({
+    map: max60Tex,
+    roughness: 0.35,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: max60Tex,
+    emissiveIntensity: 0.06,
+  })
+  function createSignSilhouetteAlpha(shape: 'diamond' | 'pentagon' | 'rect'): THREE.CanvasTexture {
+    const c = document.createElement('canvas')
+    c.width = 128
+    c.height = 128
+    const ctx = c.getContext('2d')
+    if (ctx) {
+      ctx.fillStyle = '#000000'
+      ctx.fillRect(0, 0, 128, 128)
+      ctx.fillStyle = '#ffffff'
+      if (shape === 'diamond') {
+        ctx.beginPath()
+        ctx.moveTo(64, 4)
+        ctx.lineTo(124, 64)
+        ctx.lineTo(64, 124)
+        ctx.lineTo(4, 64)
+        ctx.closePath()
+        ctx.fill()
+      } else if (shape === 'pentagon') {
+        ctx.beginPath()
+        ctx.moveTo(64, 6)
+        ctx.lineTo(120, 48)
+        ctx.lineTo(106, 122)
+        ctx.lineTo(22, 122)
+        ctx.lineTo(8, 48)
+        ctx.closePath()
+        ctx.fill()
+      } else {
+        ctx.fillRect(10, 4, 108, 120)
+      }
+    }
+    return new THREE.CanvasTexture(c)
   }
+
+  const diamondBackMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    alphaMap: createSignSilhouetteAlpha('diamond'),
+    alphaTest: 0.4,
+    metalness: 0.35,
+    roughness: 0.5,
+  })
+  const pentagonBackMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    alphaMap: createSignSilhouetteAlpha('pentagon'),
+    alphaTest: 0.4,
+    metalness: 0.35,
+    roughness: 0.5,
+  })
+  const ttcBackMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    alphaMap: createSignSilhouetteAlpha('rect'),
+    alphaTest: 0.4,
+    metalness: 0.35,
+    roughness: 0.5,
+  })
+
+  const warningSignMats: Record<
+    string,
+    { front: THREE.MeshStandardMaterial; back: THREE.MeshStandardMaterial }
+  > = {
+    'school-zone': {
+      front: new THREE.MeshStandardMaterial({
+        map: schoolZoneTex,
+        alphaTest: 0.4,
+        roughness: 0.32,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: schoolZoneTex,
+        emissiveIntensity: 0.12,
+      }),
+      back: pentagonBackMat,
+    },
+    'stop-ahead': {
+      front: new THREE.MeshStandardMaterial({
+        map: stopAheadTex,
+        alphaTest: 0.4,
+        roughness: 0.35,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: stopAheadTex,
+        emissiveIntensity: 0.1,
+      }),
+      back: diamondBackMat,
+    },
+    'hill-grade': {
+      front: new THREE.MeshStandardMaterial({
+        map: hillGradeTex,
+        alphaTest: 0.4,
+        roughness: 0.35,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: hillGradeTex,
+        emissiveIntensity: 0.1,
+      }),
+      back: diamondBackMat,
+    },
+    'cyclist-share': {
+      front: new THREE.MeshStandardMaterial({
+        map: cyclistShareTex,
+        alphaTest: 0.4,
+        roughness: 0.35,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: cyclistShareTex,
+        emissiveIntensity: 0.1,
+      }),
+      back: diamondBackMat,
+    },
+    'signal-ahead': {
+      front: new THREE.MeshStandardMaterial({
+        map: signalAheadTex,
+        alphaTest: 0.4,
+        roughness: 0.35,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: signalAheadTex,
+        emissiveIntensity: 0.1,
+      }),
+      back: diamondBackMat,
+    },
+    'ttc-bus-stop': {
+      front: new THREE.MeshStandardMaterial({
+        map: ttcStopTex,
+        alphaTest: 0.4,
+        roughness: 0.35,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: ttcStopTex,
+        emissiveIntensity: 0.08,
+      }),
+      back: ttcBackMat,
+    },
+  }
+  const retroreflectiveSignMats: THREE.MeshStandardMaterial[] = [
+    stopFrontMat,
+    allWayFrontMat,
+    max40FrontMat,
+    max60FrontMat,
+    ...Object.values(warningSignMats).map((m) => m.front),
+  ]
 
   for (const s of furniture.signs) {
     const sy = getElevationAtXZ(s.x, s.z)
@@ -1068,14 +1173,14 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
       board.position.y = 2.68
       sg.add(board)
     } else {
-      const warnMat = warningSignMats[s.kind]
-      if (warnMat) {
+      const warnEntry = warningSignMats[s.kind]
+      if (warnEntry) {
         const w = s.kind === 'ttc-bus-stop' ? 0.72 : 1.02
         const h = s.kind === 'ttc-bus-stop' ? 1.08 : 1.02
-        const front = new THREE.Mesh(new THREE.PlaneGeometry(w, h), warnMat)
+        const front = new THREE.Mesh(new THREE.PlaneGeometry(w, h), warnEntry.front)
         front.position.set(0, 2.68, 0.03)
         sg.add(front)
-        const back = new THREE.Mesh(new THREE.PlaneGeometry(w, h), signBackMat)
+        const back = new THREE.Mesh(new THREE.PlaneGeometry(w, h), warnEntry.back)
         back.rotation.y = Math.PI
         back.position.set(0, 2.68, 0.01)
         sg.add(back)
@@ -1246,6 +1351,11 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     buildingEdgeMat.color.setHex(p.buildingEdgeHex)
     poleMat.color.setHex(p.poleHex)
     streetLampBulbMat.color.setHex(p.lampBulbHex)
+    // Authentic Ontario 3M retroreflective sheeting glows crisply under Tesla LED headlights at night
+    const signGlow = isDark ? 0.58 : 0.1
+    for (const sm of retroreflectiveSignMats) {
+      sm.emissiveIntensity = signGlow
+    }
   }
 
   scene.add(root)

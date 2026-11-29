@@ -185,7 +185,7 @@
   {#if scenario}
     <div
       data-testid="scenario-coach-card"
-      class={`pointer-events-auto self-start max-w-[min(100%,410px)] px-2.5 py-1.5 rounded-2xl flex items-center gap-2 backdrop-blur-md border transition-colors ${
+      class={`pointer-events-auto self-start max-w-[min(100%,460px)] px-2.5 py-1.5 rounded-2xl flex items-center gap-2 backdrop-blur-md border transition-colors ${
         scenario.tone === 'danger'
           ? isDark
             ? 'bg-red-950/88 text-red-50 border-red-400/35 shadow-md'

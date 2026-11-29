@@ -42,7 +42,26 @@ export function evaluateScenarioCue(
   const bannerCp = selectBannerCheckpoint(frame)
   const isRouteA = route.id === 'durness-hill-loop'
 
-  // 1. Live Dynamic Traffic Hazards (Highest Priority: TTC 86 Bus & 1-Metre Road Cyclist!)
+  // 1. Live Critical Red/Amber Traffic Signal & TTC 86 Bus Hazards (Highest Priority — Auto-Fail Prevention!)
+  const skSignal = world.props.find((p) => p.id === 'light-sheppard-kingston')
+  const skDist = isRouteA ? 1413 : 1850
+  if (d >= skDist - 78 && d <= skDist + 14) {
+    const light = skSignal?.lightState ?? 'red'
+    if (light !== 'green') {
+      return {
+        id: 'signal-sheppard-red',
+        icon: 'signal',
+        tone: 'danger',
+        signLabel: light === 'amber' ? 'AMBER' : 'RED LIGHT',
+        headline:
+          light === 'amber'
+            ? 'Traffic Light Turning Amber · Prepare to Stop'
+            : 'Red Signal · Full Stop Behind White Bar',
+        action: 'Hold behind stop bar · Scan crosswalk & Kingston traffic',
+      }
+    }
+  }
+
   if (world.nearbyAlert) {
     const isStopped = world.nearbyAlert.toLowerCase().includes('slow')
     return {
@@ -98,31 +117,15 @@ export function evaluateScenarioCue(
     }
   }
 
-  // 2. Synchronized Traffic Signal Scenarios (Sheppard x Kingston & Kingston x Rylander)
-  const skSignal = world.props.find((p) => p.id === 'light-sheppard-kingston')
-  const skDist = isRouteA ? 1413 : 1850
+  // 2. Green Traffic Signal Departure at Sheppard x Kingston
   if (d >= skDist - 78 && d <= skDist + 14) {
-    const light = skSignal?.lightState ?? 'red'
-    if (light === 'green') {
-      return {
-        id: 'signal-sheppard-green',
-        icon: 'signal',
-        tone: 'success',
-        signLabel: 'GREEN',
-        headline: 'Green Light · Turn Right onto Kingston Rd',
-        action: 'Check right blind spot for cyclists · Enter rightmost curb lane & build to 60',
-      }
-    }
     return {
-      id: 'signal-sheppard-red',
+      id: 'signal-sheppard-green',
       icon: 'signal',
-      tone: 'danger',
-      signLabel: light === 'amber' ? 'AMBER' : 'RED LIGHT',
-      headline:
-        light === 'amber'
-          ? 'Traffic Light Turning Amber · Prepare to Stop'
-          : 'Red Signal · Full Stop Behind White Bar',
-      action: 'Hold behind stop line · Scan crosswalk & fast Kingston traffic before turning',
+      tone: 'success',
+      signLabel: 'GREEN',
+      headline: 'Green Light · Turn Right onto Kingston Rd',
+      action: 'Check right blind spot for cyclists · Enter curb lane & build to 60',
     }
   }
 
@@ -186,13 +189,23 @@ export function evaluateScenarioCue(
   }
 
   if (bannerCp.id.endsWith('sheppard-right')) {
+    if (d > bannerCp.distanceM + 14) {
+      return {
+        id: 'arterial-sheppard-cruise',
+        icon: 'speed-drop',
+        tone: 'info',
+        signLabel: 'MAX 60',
+        headline: 'Sheppard Ave E · Hold 60 km/h in Right Lane',
+        action: 'Stay centered in curb lane · Check rearview mirror every 5–8s',
+      }
+    }
     return {
       id: 'sign-sheppard-merge',
       icon: 'stop',
       tone: 'danger',
       signLabel: 'STOP → 60',
       headline: 'Stop Behind Bar · Merge onto 60 km/h Arterial',
-      action: 'Wait for safe gap · Enter rightmost curb lane first, then accelerate to 60',
+      action: 'Wait for safe gap · Enter rightmost curb lane first, then build to 60',
     }
   }
 
