@@ -99,7 +99,11 @@
     runApp(
       Effect.gen(function* () {
         const tw = yield* TrafficWorld
-        return yield* tw.computeWorld(route, routeIndex, worldElapsedSec, simState.distanceM)
+        return yield* tw.computeWorld(route, routeIndex, worldElapsedSec, simState.distanceM, {
+          isDwelling: simState.isDwelling,
+          dwellRemainingSec: simState.dwellRemainingSec,
+          dwellCompletedIds: simState.dwellCompletedIds,
+        })
       }),
     ),
   )

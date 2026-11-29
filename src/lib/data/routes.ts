@@ -123,7 +123,7 @@ const RAW_ROUTES = [
         speedLimitKmh: 40,
         idealSpeedKmh: 40,
         signal: 'right',
-        dwellSeconds: 5,
+        dwellSeconds: 12,
         dwellGear: 'R',
         examinerChecks: [
           'Signal right & align mirrors alongside target vehicle (~0.8 m gap)',
@@ -227,9 +227,9 @@ const RAW_ROUTES = [
         kind: 'three-point-turn',
         speedLimitKmh: 40,
         idealSpeedKmh: 38,
-        signal: 'left',
-        dwellSeconds: 5,
-        dwellGear: 'R',
+        signal: 'right',
+        dwellSeconds: 14,
+        dwellGear: 'D',
         examinerChecks: [
           'Pull to right curb and stop completely before starting',
           'Signal left + check 360° before crossing road to far curb',
@@ -551,7 +551,7 @@ const RAW_ROUTES = [
         speedLimitKmh: 40,
         idealSpeedKmh: 40,
         signal: 'right',
-        dwellSeconds: 5,
+        dwellSeconds: 12,
         dwellGear: 'R',
         examinerChecks: [
           'Signal right & align side-by-side ~0.8 m from target car',
@@ -576,9 +576,9 @@ const RAW_ROUTES = [
         kind: 'three-point-turn',
         speedLimitKmh: 40,
         idealSpeedKmh: 38,
-        signal: 'left',
-        dwellSeconds: 5,
-        dwellGear: 'R',
+        signal: 'right',
+        dwellSeconds: 14,
+        dwellGear: 'D',
         examinerChecks: [
           'Signal right and stop at right curb first',
           'Signal left + 360° check before turning full lock left',

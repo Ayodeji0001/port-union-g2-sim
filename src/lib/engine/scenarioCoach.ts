@@ -42,6 +42,20 @@ export function evaluateScenarioCue(
   const bannerCp = selectBannerCheckpoint(frame)
   const isRouteA = route.id === 'durness-hill-loop'
 
+  // 0. Live Step-by-Step Parallel Park & Three-Point Turn Choreography (Always Highest Priority During Maneuver!)
+  if (frame.activeManeuver) {
+    const m = frame.activeManeuver
+    const isPass = m.badgeLabel === '180° PASS' || m.badgeLabel === 'STEP 4/5'
+    return {
+      id: `maneuver-live-${frame.activeCheckpoint.kind}-${m.badgeLabel}`,
+      icon: frame.activeCheckpoint.kind === 'parallel-park' ? 'park' : 'yield',
+      tone: isPass ? 'success' : 'info',
+      signLabel: m.badgeLabel,
+      headline: m.stepLabel,
+      action: m.stepAction,
+    }
+  }
+
   // 1. Live Critical Red/Amber Traffic Signal & TTC 86 Bus Hazards (Highest Priority — Auto-Fail Prevention!)
   const skSignal = world.props.find((p) => p.id === 'light-sheppard-kingston')
   const skDist = isRouteA ? 1413 : 1850
@@ -102,17 +116,22 @@ export function evaluateScenarioCue(
   }
 
   // Check if actively bypassing a curb-parked vehicle (door-zone clearance!)
-  for (const parked of world.traffic) {
-    if (!parked.isParked) continue
-    const distToParked = haversineM(frame.position, parked.position)
-    if (!frame.isDwelling && distToParked < 22 && frame.speedKmh > 2) {
-      return {
-        id: 'hazard-parked-door-zone',
-        icon: 'parked-car',
-        tone: 'warning',
-        signLabel: 'DOOR ZONE',
-        headline: 'Passing Curb-Parked Vehicle',
-        action: 'Keep ≥1m side clearance · Watch for opening doors & oncoming flow',
+  // Suppress right while approaching parallel-park so PARALLEL -> STEP 1/5 flows seamlessly
+  const approachingParallelPark =
+    frame.nextCheckpoint?.kind === 'parallel-park' && frame.distanceToNextM <= 26
+  if (!approachingParallelPark) {
+    for (const parked of world.traffic) {
+      if (!parked.isParked) continue
+      const distToParked = haversineM(frame.position, parked.position)
+      if (!frame.isDwelling && distToParked < 22 && frame.speedKmh > 2) {
+        return {
+          id: 'hazard-parked-door-zone',
+          icon: 'parked-car',
+          tone: 'warning',
+          signLabel: 'DOOR ZONE',
+          headline: 'Passing Curb-Parked Vehicle',
+          action: 'Keep ≥1m side clearance · Watch for opening doors & oncoming flow',
+        }
       }
     }
   }
@@ -239,6 +258,21 @@ export function evaluateScenarioCue(
       signLabel: '3-PT TURN',
       headline: 'Three-Point Turn · Stop at Right Curb First',
       action: 'Signal left + 360° check · Look out rear window in Reverse · Never touch curb',
+    }
+  }
+
+  if (
+    frame.activeCheckpoint.kind === 'lane-change' &&
+    frame.signal === 'right' &&
+    !frame.isDwelling
+  ) {
+    return {
+      id: 'maneuver-lane-change-return',
+      icon: 'lane-change',
+      tone: 'info',
+      signLabel: 'M·S·B RIGHT',
+      headline: 'Return to Right Driving Lane at 60 km/h',
+      action: 'Mirror → Right Signal → Right Blind Spot · Smoothly glide back right',
     }
   }
 

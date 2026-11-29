@@ -112,4 +112,55 @@ describe('Ontario G2 Scenario Coach & Synchronized Traffic Signals', () => {
     expect(signIds.has('max60-sheppard-vandorf')).toBe(true)
     expect(furniture.intersectionPads.some((p) => p.id === 'pad-tideswell-vandorf')).toBe(true)
   })
+
+  it('turns Sheppard x Kingston traffic signal GREEN before departure (never runs red!) and executes authentic Ontario turn signals on lane changes & curb exits', () => {
+    // 1. Traffic signal turns GREEN in final 0.7s of dwell BEFORE car releases brakes
+    const holdingRed = runtime.runSync(
+      Effect.gen(function* () {
+        const tw = yield* TrafficWorld
+        return yield* tw.computeWorld(routeA, idxA, 20, 1413, {
+          isDwelling: true,
+          dwellRemainingSec: 1.5,
+        })
+      }),
+    )
+    const turningGreenBeforeGo = runtime.runSync(
+      Effect.gen(function* () {
+        const tw = yield* TrafficWorld
+        return yield* tw.computeWorld(routeA, idxA, 21, 1413, {
+          isDwelling: true,
+          dwellRemainingSec: 0.4,
+        })
+      }),
+    )
+    const crossingAfterDwell = runtime.runSync(
+      Effect.gen(function* () {
+        const tw = yield* TrafficWorld
+        return yield* tw.computeWorld(routeA, idxA, 22, 1413.2, {
+          isDwelling: false,
+          dwellRemainingSec: 0,
+          dwellCompletedIds: new Set(['r1-kingston-right']),
+        })
+      }),
+    )
+    const skOf = (w: typeof holdingRed) =>
+      w.props.find((p) => p.id === 'light-sheppard-kingston')?.lightState
+    expect(skOf(holdingRed)).toBe('red')
+    expect(skOf(turningGreenBeforeGo)).toBe('green')
+    expect(skOf(crossingAfterDwell)).toBe('green')
+
+    // 2. Sheppard Ave E multi-lane change: LEFT signal moving left -> NONE in left lane -> RIGHT signal returning right!
+    expect(sampleScenarioAt(1235).frame.signal).toBe('left')
+    expect(sampleScenarioAt(1288).frame.signal).toBe('none')
+    expect(sampleScenarioAt(1320).frame.signal).toBe('right')
+    expect(sampleScenarioAt(1320).cue?.signLabel).toBe('M·S·B RIGHT')
+
+    // 3. Uphill park: signal OFF while parked in P, LEFT signal pulling out, RIGHT signal returning to lane!
+    expect(sampleScenarioAt(707, true).frame.signal).toBe('none')
+    expect(sampleScenarioAt(718, false).frame.signal).toBe('left')
+    expect(sampleScenarioAt(740, false).frame.signal).toBe('right')
+
+    // 4. Three-point turn pre-approach: signals RIGHT to pull over to right curb (never LEFT!)
+    expect(sampleScenarioAt(820, false).frame.signal).toBe('right')
+  })
 })

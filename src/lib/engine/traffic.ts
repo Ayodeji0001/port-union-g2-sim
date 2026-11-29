@@ -106,14 +106,13 @@ export function computePlayerKinematics(
       break
     }
     case 'parallel-park': {
-      // Continuous C0 trajectory from curb park (2.78m at d=0) -> smooth wide pull-out around parked car (+15.5m) -> 2.15m!
-      // Independent of isDwelling boolean so starting/ending dwell causes ZERO lateral snap!
-      const pullOut = smoothstep(0, 13.5, distSinceCheckpoint)
-      const returnRight = smoothstep(22, 33, distSinceCheckpoint)
-      if (distSinceCheckpoint <= 22) {
-        lateralOffsetM = 2.78 - pullOut * 1.98 // 2.78m -> 0.80m (~1m generous visual side gap past parked car!)
+      // Seamless post-dwell handoff from Phase 5 exit (lat=1.35m at d=0) -> pass target sedan at +6.4m (lat=0.78m) -> return right (2.15m)!
+      const pullOut = smoothstep(0, 4.5, distSinceCheckpoint)
+      const returnRight = smoothstep(11, 23, distSinceCheckpoint)
+      if (distSinceCheckpoint <= 11) {
+        lateralOffsetM = 1.35 - pullOut * 0.57 // 1.35m -> 0.78m (~0.78m clean side gap past target sedan!)
       } else {
-        lateralOffsetM = 0.8 + returnRight * 1.35 // 0.80m -> 2.15m back into right lane
+        lateralOffsetM = 0.78 + returnRight * 1.37 // 0.78m -> 2.15m back into right driving lane
       }
       break
     }
@@ -208,12 +207,19 @@ const STREET_PROPS: readonly StreetProp[] = [
   },
 ]
 
+export interface TrafficPlayerContext {
+  readonly isDwelling: boolean
+  readonly dwellRemainingSec: number
+  readonly dwellCompletedIds?: ReadonlySet<string>
+}
+
 export interface TrafficWorldShape {
   readonly computeWorld: (
     route: G2Route,
     index: RouteIndex,
     elapsedSec: number,
     playerDistM: number,
+    playerContext?: TrafficPlayerContext,
   ) => Effect.Effect<WorldSnapshot>
 }
 
@@ -513,23 +519,25 @@ function buildRouteTrafficSpecs(route: G2Route): readonly TrafficSpec[] {
 }
 
 export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
-  computeWorld: (route, index, elapsedSec, playerDistM) =>
+  computeWorld: (route, index, elapsedSec, playerDistM, playerContext) =>
     Effect.sync(() => {
       const specs = buildRouteTrafficSpecs(route)
       const traffic: TrafficActor[] = []
 
-      // 1. Add real parked reference cars flush to the 4.3m curb (3.42m center)
+      // 1. Add real parked reference cars flush to the 4.3m curb
+      // Parallel-park target sedan sits +5.6m ahead of parallelCp at lat=3.32m so our Tesla pulls side-by-side
+      // (~0.70m mirror gap), reverses 45° cleanly behind its rear bumper, and parks <=22cm from the right curb!
       const parallelCp = route.checkpoints.find((c) => c.kind === 'parallel-park')
       if (parallelCp) {
         const refSample = sampleRouteAtDistance(
           index,
-          Math.min(index.totalLengthM - 10, parallelCp.distanceM + 15.5),
+          Math.min(index.totalLengthM - 10, parallelCp.distanceM + 6.4),
         )
         traffic.push({
           id: 'parked-parallel-target',
           kind: 'sedan',
           colorHex: 0x475569,
-          position: offsetLateral(refSample.position, refSample.bearing, 3.42),
+          position: offsetLateral(refSample.position, refSample.bearing, 3.32),
           bearing: refSample.bearing,
           speedKmh: 0,
           isBraking: false,
@@ -615,21 +623,32 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
       // 3. Pedestrians intentionally disabled for clean Tesla vehicle-focused FSD visualization
       const pedestrians: PedestrianActor[] = []
 
-      // 4. Live Synchronized 3D Street Props (STOP signs + Intelligent Traffic Lights — never run red or dwell on green!)
+      // 4. Live Synchronized 3D Street Props (STOP signs + Intelligent Traffic Lights — NEVER run red!)
       const isRouteA = route.id === 'durness-hill-loop'
       const skStopDist = isRouteA ? 1413 : 1850
+      const skCpId = isRouteA ? 'r1-kingston-right' : 'r2-kingston-right'
       const krTurnDist = isRouteA ? 1730 : 2167
       const lightCycle = elapsedSec % 16
       const defaultLight: 'green' | 'amber' | 'red' =
         lightCycle < 10 ? 'green' : lightCycle < 12.5 ? 'amber' : 'red'
 
+      const atSkStop = Math.abs(playerDistM - skStopDist) <= 1.5
+      const skStopDone = Boolean(playerContext?.dwellCompletedIds?.has(skCpId))
+      const skAboutToGoGreen =
+        atSkStop &&
+        Boolean(playerContext?.isDwelling) &&
+        (playerContext?.dwellRemainingSec ?? 99) <= 0.7
+
       const skLightState: 'green' | 'amber' | 'red' =
-        playerDistM >= skStopDist - 85 && playerDistM < skStopDist - 25
+        playerDistM >= skStopDist - 85 && playerDistM < skStopDist - 22
           ? 'amber'
-          : playerDistM >= skStopDist - 25 && playerDistM <= skStopDist + 1.5
-            ? 'red'
-            : playerDistM > skStopDist + 1.5 && playerDistM <= skStopDist + 65
-              ? 'green'
+          : skAboutToGoGreen ||
+              (playerDistM >= skStopDist - 0.5 &&
+                playerDistM <= skStopDist + 65 &&
+                (skStopDone || (!playerContext?.isDwelling && playerDistM > skStopDist + 0.25)))
+            ? 'green'
+            : playerDistM >= skStopDist - 22 && playerDistM <= skStopDist + 1.5
+              ? 'red'
               : defaultLight
 
       const krLightState: 'green' | 'amber' | 'red' =

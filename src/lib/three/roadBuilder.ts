@@ -1189,10 +1189,26 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     root.add(sg)
   }
 
-  // Working Overhead Cantilever Traffic Signals (Crisp Tesla FSD Signal Gantries!)
+  // Working Overhead Cantilever Traffic Signals (Authentic Toronto High-Visibility Yellow Signal Heads!)
   const trafficLights: BuiltWorldHandles['trafficLights'] = []
-  const signalHeadMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4 })
-  const lensGeo = new THREE.SphereGeometry(0.16, 10, 10)
+  const signalBackplateMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55 })
+  const signalYellowHousingMat = new THREE.MeshStandardMaterial({
+    color: 0xeab308,
+    roughness: 0.35,
+    metalness: 0.1,
+  })
+  const lensGeo = new THREE.SphereGeometry(0.21, 12, 12)
+  const visorGeo = new THREE.CylinderGeometry(
+    0.22,
+    0.22,
+    0.24,
+    12,
+    1,
+    true,
+    -Math.PI * 0.55,
+    Math.PI * 1.1,
+  )
+  visorGeo.rotateX(Math.PI / 2)
 
   for (const sp of furniture.signals) {
     const ly = getElevationAtXZ(sp.x, sp.z)
@@ -1200,14 +1216,14 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     lg.position.set(sp.x, ly, sp.z)
     lg.rotation.y = -(sp.approachBearingDeg * Math.PI) / 180
 
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 6.5, 8), poleMat)
-    mast.position.y = 3.25
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 6.6, 8), poleMat)
+    mast.position.y = 3.3
     lg.add(mast)
 
-    const armLen = sp.roadWidth >= 14 ? 8.2 : 6.2
+    const armLen = sp.roadWidth >= 14 ? 8.4 : 6.2
     const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, armLen, 8), poleMat)
     arm.rotation.z = Math.PI / 2
-    arm.position.set(-armLen / 2, 6.2, 0)
+    arm.position.set(-armLen / 2, 6.25, 0)
     lg.add(arm)
 
     const redMat = new THREE.MeshBasicMaterial({ color: 0x3b0a0a })
@@ -1216,19 +1232,25 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
 
     const headOffsets = sp.roadWidth >= 14 ? [-3.8, -7.2] : [-4.6]
     for (const hx of headOffsets) {
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.48, 1.44, 0.4), signalHeadMat)
-      head.position.set(hx, 5.7, 0)
+      // Dark contrast backplate framing the iconic Ontario yellow signal housing
+      const backplate = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.82, 0.08), signalBackplateMat)
+      backplate.position.set(hx, 5.65, -0.06)
+      lg.add(backplate)
+
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.56, 1.62, 0.38), signalYellowHousingMat)
+      head.position.set(hx, 5.65, 0.04)
       lg.add(head)
 
-      const r = new THREE.Mesh(lensGeo, redMat)
-      r.position.set(hx, 6.12, 0.22)
-      lg.add(r)
-      const a = new THREE.Mesh(lensGeo, amberMat)
-      a.position.set(hx, 5.7, 0.22)
-      lg.add(a)
-      const g = new THREE.Mesh(lensGeo, greenMat)
-      g.position.set(hx, 5.28, 0.22)
-      lg.add(g)
+      const lensYs = [6.14, 5.65, 5.16]
+      const lensMats = [redMat, amberMat, greenMat]
+      for (let i = 0; i < 3; i++) {
+        const lens = new THREE.Mesh(lensGeo, lensMats[i])
+        lens.position.set(hx, lensYs[i], 0.24)
+        lg.add(lens)
+        const visor = new THREE.Mesh(visorGeo, signalBackplateMat)
+        visor.position.set(hx, lensYs[i] + 0.02, 0.34)
+        lg.add(visor)
+      }
     }
 
     trafficLights.push({ id: sp.id, redMat, amberMat, greenMat })

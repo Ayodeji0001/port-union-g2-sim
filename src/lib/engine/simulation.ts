@@ -9,6 +9,7 @@ import type {
 } from '../domain/schema'
 import { RouteNotFoundError } from '../domain/schema'
 import { bearingDeg, type RouteIndex, sampleRouteAtDistance } from './geo'
+import { evaluateActiveManeuverPose, type ManeuverPose } from './maneuverChoreography'
 import { computePlayerKinematics, offsetLateral } from './traffic'
 
 export interface SimMachineState {
@@ -44,6 +45,8 @@ export interface SimFrame {
   readonly isDwelling: boolean
   readonly dwellRemainingSec: number
   readonly dwellLabel: string | null
+  /** Active real-time maneuver choreography pose during Parallel Park & Three-Point Turn */
+  readonly activeManeuver: ManeuverPose | null
   readonly completedCoords: readonly CoordTuple[]
   readonly remainingCoords: readonly CoordTuple[]
 }
@@ -168,15 +171,22 @@ function computeSmoothedKinematics(
     }
   }
 
-  // 2. Smooth pre-approach pull-in to curb (2.15m -> 2.78m) when approaching parallel-park / uphill-park!
-  if (
-    ctx.next &&
-    (ctx.next.laneScene === 'parallel-park' || ctx.next.laneScene === 'uphill-park') &&
-    ctx.distanceToNextM < 18
-  ) {
-    const rawT = Math.max(0, Math.min(1, (18 - ctx.distanceToNextM) / 18))
-    const pullIn = rawT * rawT * (3 - 2 * rawT)
-    lateralOffsetM = lateralOffsetM + (2.78 - lateralOffsetM) * pullIn
+  // 2. Smooth pre-approach lateral alignment for Parallel Park (0.86m side-by-side lane),
+  //    Three-Point Turn (3.18m right curb stop), and Uphill Park (2.78m right curb stop) — ZERO entry snaps!
+  if (ctx.next) {
+    if (ctx.next.laneScene === 'parallel-park' && ctx.distanceToNextM < 22) {
+      const rawT = Math.max(0, Math.min(1, (22 - ctx.distanceToNextM) / 22))
+      const align = rawT * rawT * (3 - 2 * rawT)
+      lateralOffsetM = lateralOffsetM + (0.78 - lateralOffsetM) * align
+    } else if (ctx.next.laneScene === 'three-point-turn' && ctx.distanceToNextM < 24) {
+      const rawT = Math.max(0, Math.min(1, (24 - ctx.distanceToNextM) / 24))
+      const pullIn = rawT * rawT * (3 - 2 * rawT)
+      lateralOffsetM = lateralOffsetM + (3.05 - lateralOffsetM) * pullIn
+    } else if (ctx.next.laneScene === 'uphill-park' && ctx.distanceToNextM < 18) {
+      const rawT = Math.max(0, Math.min(1, (18 - ctx.distanceToNextM) / 18))
+      const pullIn = rawT * rawT * (3 - 2 * rawT)
+      lateralOffsetM = lateralOffsetM + (2.78 - lateralOffsetM) * pullIn
+    }
   }
 
   // 3. Keep all 4 tires strictly inside asphalt around sharp free-flowing 90° residential right turns (e.g. Tideswell -> Durness)
@@ -234,14 +244,38 @@ function computeFrameSync(route: G2Route, index: RouteIndex, state: SimMachineSt
   const { active, next, distanceToNextM } = getCheckpointContext(route.checkpoints, state.distanceM)
 
   const distSinceActive = Math.max(0, state.distanceM - active.distanceM)
-  const { lateralOffsetM, wheelSteerDeg } = computeSmoothedKinematics(
+  const activeManeuver = evaluateActiveManeuverPose(
+    active.kind,
+    active.dwellSeconds,
+    state.dwellRemainingSec,
+    state.isDwelling,
+  )
+
+  const baseKin = computeSmoothedKinematics(
     route,
     state.distanceM,
     bearing,
     aheadSample.bearing,
     state.isDwelling,
   )
-  const position = offsetLateral(roadCenterPosition, bearing, lateralOffsetM)
+
+  let lateralOffsetM = baseKin.lateralOffsetM
+  let wheelSteerDeg = baseKin.wheelSteerDeg
+  let finalBearing = bearing
+  let position = offsetLateral(roadCenterPosition, bearing, lateralOffsetM)
+
+  if (activeManeuver) {
+    const maneuverDist = Math.max(
+      0,
+      Math.min(index.totalLengthM, state.distanceM + activeManeuver.forwardOffsetM),
+    )
+    const maneuverBase = sampleRouteAtDistance(index, maneuverDist)
+    lateralOffsetM = activeManeuver.lateralOffsetM
+    wheelSteerDeg = activeManeuver.wheelSteerDeg
+    finalBearing = (((maneuverBase.bearing + activeManeuver.yawOffsetDeg) % 360) + 360) % 360
+    position = offsetLateral(maneuverBase.position, maneuverBase.bearing, lateralOffsetM)
+  }
+
   const completedCoords = offsetPathIntoRightLane(route, index, 0, state.distanceM, 18)
   const remainingCoords = offsetPathIntoRightLane(
     route,
@@ -270,16 +304,23 @@ function computeFrameSync(route: G2Route, index: RouteIndex, state: SimMachineSt
     isBraking = false
     gear = 'P'
     signal = 'none'
+  } else if (activeManeuver) {
+    // Full real-time Parallel Park / Three-Point Turn choreography drives speed, gear, signal & brakes!
+    targetSpeed = state.isPlaying ? activeManeuver.speedKmh : 0
+    isBraking = activeManeuver.isBraking || !state.isPlaying
+    gear = activeManeuver.gear
+    signal = activeManeuver.signal
   } else if (!state.isPlaying) {
     targetSpeed = 0
     isBraking = false
     gear = active.dwellGear ?? 'D'
-    signal = next && next.signal !== 'none' && distanceToNextM <= 70 ? next.signal : active.signal
+    signal = next && next.signal !== 'none' && distanceToNextM <= 55 ? next.signal : active.signal
   } else if (state.isDwelling) {
     targetSpeed = 0
     isBraking = true
     gear = active.dwellGear ?? 'D'
-    signal = active.signal
+    // While parked in Park (P) during Uphill Park, turn signal is cancelled (not blinking right at curb!)
+    signal = active.kind === 'uphill-park' ? 'none' : active.signal
   } else {
     if (distSinceActive < 48 && (active.dwellSeconds || active.kind.startsWith('turn'))) {
       // Natural smooth pedal acceleration from standstill (v(d) ~ sqrt curve, zero sudden 0 -> 14 km/h lunge!)
@@ -310,38 +351,60 @@ function computeFrameSync(route: G2Route, index: RouteIndex, state: SimMachineSt
         isBraking = distanceToNextM < 40 && targetSpeed < active.idealSpeedKmh - 5
       }
 
-      // Ontario lead rule: signal 30-70m ahead of turn, lane change, or curbside stop
-      if (next.signal !== 'none' && distanceToNextM <= 70) {
+      // Ontario lead signal rule: activate blinker cleanly 40–55m before turn, lane change, or curb pull-over
+      const leadDist =
+        next.kind === 'parallel-park' ||
+        next.kind === 'uphill-park' ||
+        next.kind === 'three-point-turn'
+          ? 42
+          : 55
+      if (next.signal !== 'none' && distanceToNextM <= leadDist) {
         signal = next.signal
       }
     }
 
-    if (signal === 'none' && active.signal !== 'none' && distSinceActive <= 18) {
+    // Authentic Ontario post-maneuver & multi-lane change turn signal choreography!
+    if (active.laneScene === 'arterial-lane-change' && distSinceActive <= 162) {
+      // Sheppard Ave E S-curve: LEFT signal entering left lane (0..72m), cancel in left lane (72..88m), RIGHT signal returning right (88..162m)!
+      if (distSinceActive <= 72) signal = 'left'
+      else if (distSinceActive <= 88) signal = 'none'
+      else signal = 'right'
+    } else if (active.laneScene === 'parallel-park' && distSinceActive <= 22) {
+      // Leaving parallel park: LEFT signal passing target sedan (0..9.5m), RIGHT signal returning to right lane (9.5..22m)!
+      signal = distSinceActive <= 9.5 ? 'left' : 'right'
+    } else if (active.laneScene === 'uphill-park' && distSinceActive <= 44) {
+      // Leaving uphill park & bypassing parked neighbor: LEFT signal pulling out/passing (0..26m), RIGHT signal returning to lane (26..44m)!
+      signal = distSinceActive <= 26 ? 'left' : 'right'
+    } else if (
+      signal === 'none' &&
+      active.signal !== 'none' &&
+      active.kind !== 'three-point-turn' &&
+      distSinceActive <= 24
+    ) {
+      // Keep intersection turn signal active cleanly through the C2 corner apex, cancelling as wheels straighten
       signal = active.signal
     }
   }
 
   let dwellLabel: string | null = null
   if (state.isDwelling) {
-    const secs = Math.max(1, Math.ceil(state.dwellRemainingSec))
-    switch (active.kind) {
-      case 'stop-sign':
-        dwellLabel = `Full 3-Sec Stop Behind Line · ${secs}s`
-        break
-      case 'uphill-park':
-        dwellLabel = `Uphill Park · Wheels LEFT + E-Brake (${secs}s)`
-        break
-      case 'parallel-park':
-        dwellLabel = `Parallel Park · Rear Window 360° (${secs}s)`
-        break
-      case 'three-point-turn':
-        dwellLabel = `3-Point Turn · Scan Both Ways (${secs}s)`
-        break
-      case 'arrive-park':
-        dwellLabel = 'Final Plaza Park · Shift P + E-Brake'
-        break
-      default:
-        dwellLabel = `Examiner Check · ${secs}s`
+    if (activeManeuver) {
+      dwellLabel = activeManeuver.stepLabel
+    } else {
+      const secs = Math.max(1, Math.ceil(state.dwellRemainingSec))
+      switch (active.kind) {
+        case 'stop-sign':
+          dwellLabel = `Full 3-Sec Stop Behind Line · ${secs}s`
+          break
+        case 'uphill-park':
+          dwellLabel = `Uphill Park · Wheels LEFT + E-Brake (${secs}s)`
+          break
+        case 'arrive-park':
+          dwellLabel = 'Final Plaza Park · Shift P + E-Brake'
+          break
+        default:
+          dwellLabel = `Examiner Check · ${secs}s`
+      }
     }
   }
 
@@ -351,7 +414,7 @@ function computeFrameSync(route: G2Route, index: RouteIndex, state: SimMachineSt
     progress: Math.min(1, state.distanceM / index.totalLengthM),
     position,
     roadCenterPosition,
-    bearing,
+    bearing: finalBearing,
     wheelSteerDeg,
     lateralOffsetM,
     speedKmh: Math.max(0, Math.round(targetSpeed)),
@@ -365,6 +428,7 @@ function computeFrameSync(route: G2Route, index: RouteIndex, state: SimMachineSt
     isDwelling: state.isDwelling,
     dwellRemainingSec: state.dwellRemainingSec,
     dwellLabel,
+    activeManeuver,
     completedCoords,
     remainingCoords,
   }
