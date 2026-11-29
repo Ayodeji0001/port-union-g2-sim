@@ -1035,7 +1035,7 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     if (endM - startM < 2) return
 
     const slicePts: [number, number][] = []
-    for (let d = startM; d < endM; d += 3) {
+    for (let d = startM; d < endM; d += 2.2) {
       slicePts.push(sampleCachedXZAt(d))
     }
     slicePts.push(sampleCachedXZAt(endM))

@@ -401,7 +401,7 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
     // the 0.56m white STOP bar 2.5m BEHIND the crosswalk center, the stop bar sits at stopDistM + 4.0m,
     // placing its rear edge ~1.60m cleanly AHEAD of the 4.25m Tesla's front bumper (+2.125m) and >=3.2m before crosswalk!
     const stopSample = sampleRouteAtDistance(idx, stopDistM)
-    const straightApproach = sampleRouteAtDistance(idx, Math.max(0, stopDistM - 6))
+    const straightApproach = sampleRouteAtDistance(idx, Math.max(0, stopDistM - 3))
     const straightBrg = straightApproach.bearing
     const forwardAxisBrg = (straightBrg + 270) % 360
     const cwCoord = offsetCoordLateral(stopSample.position, forwardAxisBrg, 6.5)

@@ -281,9 +281,11 @@ function computeFrameSync(route: G2Route, index: RouteIndex, state: SimMachineSt
     gear = active.dwellGear ?? 'D'
     signal = active.signal
   } else {
-    if (distSinceActive < 45 && (active.dwellSeconds || active.kind.startsWith('turn'))) {
-      const ramp = Math.min(1, 0.28 + (distSinceActive / 45) * 0.72)
-      targetSpeed = Math.round(active.idealSpeedKmh * ramp)
+    if (distSinceActive < 48 && (active.dwellSeconds || active.kind.startsWith('turn'))) {
+      // Natural smooth pedal acceleration from standstill (v(d) ~ sqrt curve, zero sudden 0 -> 14 km/h lunge!)
+      const u = Math.max(0, Math.min(1, distSinceActive / 48))
+      const accelCurve = 0.14 + 0.86 * Math.sqrt(u)
+      targetSpeed = Math.round(active.idealSpeedKmh * accelCurve)
     }
 
     if (next) {
@@ -291,16 +293,19 @@ function computeFrameSync(route: G2Route, index: RouteIndex, state: SimMachineSt
       const needsSlowTurn =
         next.kind === 'turn-right' || next.kind === 'turn-left' || next.kind === 'arrive-park'
 
-      if (needsStop && distanceToNextM < 75) {
-        const factor = Math.max(0.14, distanceToNextM / 75)
-        targetSpeed = Math.min(targetSpeed, Math.round(active.idealSpeedKmh * factor))
-        isBraking = distanceToNextM < 55
+      if (needsStop && distanceToNextM < 70) {
+        // Real Newtonian constant-deceleration braking curve: v(d) = sqrt(2*a*d) down to gentle 4 km/h creep!
+        const frac = Math.max(0, Math.min(1, distanceToNextM / 70))
+        const brakeFactor = Math.max(0.08, Math.sqrt(frac))
+        targetSpeed = Math.min(targetSpeed, Math.round(active.idealSpeedKmh * brakeFactor))
+        isBraking = distanceToNextM < 58
       } else if (needsSlowTurn && distanceToNextM < 55) {
-        const cornerSpeed = next.kind === 'turn-right' ? 18 : 22
-        const t = Math.max(0, Math.min(1, distanceToNextM / 55))
+        const cornerSpeed = next.kind === 'turn-right' ? 16 : 20
+        const rawT = Math.max(0, Math.min(1, distanceToNextM / 55))
+        const smoothT = rawT * rawT * (3 - 2 * rawT)
         targetSpeed = Math.min(
           targetSpeed,
-          Math.round(cornerSpeed + (active.idealSpeedKmh - cornerSpeed) * t),
+          Math.round(cornerSpeed + (active.idealSpeedKmh - cornerSpeed) * smoothT),
         )
         isBraking = distanceToNextM < 40 && targetSpeed < active.idealSpeedKmh - 5
       }
@@ -409,8 +414,8 @@ export const SimulationEngineLive = Layer.succeed(SimulationEngine, {
       }
 
       const frame = computeFrameSync(route, index, state)
-      // Base speed m/s; keep minimum creep speed so car never freezes approaching a stop
-      const speedMs = Math.max(3.6, (frame.speedKmh * 1000) / 3600)
+      // Natural real-world creep speed floor (~5.5 km/h) so braking into stop bars feels smooth & unhurried
+      const speedMs = Math.max(1.55, (frame.speedKmh * 1000) / 3600)
       const stepMeters = speedMs * safeDt * state.speedMultiplier
       let nextDist = Math.min(index.totalLengthM, state.distanceM + stepMeters)
 

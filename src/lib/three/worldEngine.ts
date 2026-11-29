@@ -947,7 +947,9 @@ export function createPortUnionWorldEngine(
       smoothedBearing = frame.bearing
       cameraInitialized = false
     } else {
-      smoothedBearing = lerpAngle(smoothedBearing, frame.bearing, 0.22)
+      // Frame-rate independent exponential yaw smoothing (silky on 30Hz, 60Hz, and 120Hz displays!)
+      const bearingAlpha = 1 - Math.exp(-10.5 * Math.max(0.008, Math.min(0.1, deltaSec)))
+      smoothedBearing = lerpAngle(smoothedBearing, frame.bearing, bearingAlpha)
     }
     lastFrameDistM = frame.distanceM
     const yawRad = -(smoothedBearing * Math.PI) / 180
@@ -1084,7 +1086,8 @@ export function createPortUnionWorldEngine(
       cameraLook.copy(desiredLook)
       cameraInitialized = true
     } else {
-      const smooth = cameraStyle === 'driver' ? 0.36 : 0.24
+      const rate = cameraStyle === 'driver' ? 14 : 8.5
+      const smooth = 1 - Math.exp(-rate * Math.max(0.008, Math.min(0.1, deltaSec)))
       cameraPos.lerp(desiredPos, smooth)
       cameraLook.lerp(desiredLook, smooth)
     }
