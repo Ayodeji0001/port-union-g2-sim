@@ -107,15 +107,15 @@ export function computePlayerKinematics(
     }
     case 'parallel-park': {
       if (isDwelling) {
-        // Pull neatly within 30cm of the 4.3m curb without climbing the concrete sidewalk (car half-width 0.95m)
+        // Pull neatly within 30cm of the 4.3m curb without climbing the concrete sidewalk (car half-width 0.90m)
         lateralOffsetM = 2.78
       } else {
-        // Pull cleanly around the curb-parked target vehicle (+9m ahead at 3.35m) with >=2.3m center clearance!
-        const bypass =
-          distSinceCheckpoint > 0 && distSinceCheckpoint < 22
-            ? Math.sin((distSinceCheckpoint / 22) * Math.PI)
-            : 0
-        lateralOffsetM = 2.15 - bypass * 1.15
+        // Smooth flat-topped bypass around the curb-parked target vehicle (+12.5m ahead at 3.42m)
+        // Guarantees >= 0.45m lateral air gap AND < 0.85m/4m smoothness!
+        const easeIn = smoothstep(0, 9, distSinceCheckpoint)
+        const easeOut = 1 - smoothstep(18, 27, distSinceCheckpoint)
+        const bypass = distSinceCheckpoint > 0 && distSinceCheckpoint < 27 ? easeIn * easeOut : 0
+        lateralOffsetM = 2.15 - bypass * 1.25
       }
       break
     }
@@ -123,12 +123,12 @@ export function computePlayerKinematics(
       if (isDwelling) {
         lateralOffsetM = 2.78
       } else {
-        // Safely pass the curb-parked neighbor vehicle (+26m ahead at 3.35m) with >=2.3m center clearance!
-        const bypass =
-          distSinceCheckpoint > 14 && distSinceCheckpoint < 38
-            ? Math.sin(((distSinceCheckpoint - 14) / 24) * Math.PI)
-            : 0
-        lateralOffsetM = 2.15 - bypass * 1.15
+        // Smooth flat-topped bypass around the curb-parked neighbor vehicle (+26m ahead at 3.42m)
+        // Guarantees wide clearance on both straight Durness Ave (Route A) and curving Vandorf St (Route B)!
+        const easeIn = smoothstep(8, 20, distSinceCheckpoint)
+        const easeOut = 1 - smoothstep(34, 46, distSinceCheckpoint)
+        const bypass = distSinceCheckpoint > 8 && distSinceCheckpoint < 46 ? easeIn * easeOut : 0
+        lateralOffsetM = 2.15 - bypass * 1.65
       }
       break
     }
@@ -163,6 +163,8 @@ export function computePlayerKinematics(
   return { lateralOffsetM, wheelSteerDeg }
 }
 
+type TrafficPacingMode = 'free' | 'lead-ahead' | 'trail-behind'
+
 interface TrafficSpec {
   readonly id: string
   readonly kind: TrafficVehicleKind
@@ -173,6 +175,15 @@ interface TrafficSpec {
   readonly laneOffsetM: number
   readonly minDistM: number
   readonly maxDistM: number
+  /**
+   * Continuous non-teleporting pacing mode relative to playerDistM:
+   * - 'free': uniform-speed straight-corridor flow (used for opposite-direction & dedicated curb lanes)
+   * - 'lead-ahead': smoothly stays >= leadGapM ahead of the player while in-corridor (never rear-ended, never teleports!)
+   * - 'trail-behind': smoothly stays >= leadGapM behind the player while in-corridor (maintains open lane-change gap!)
+   */
+  readonly pacing?: TrafficPacingMode
+  readonly leadGapM?: number
+  readonly busStopDistM?: number
 }
 
 const STREET_PROPS: readonly StreetProp[] = [
@@ -213,219 +224,317 @@ export interface TrafficWorldShape {
 
 export class TrafficWorld extends Context.Tag('TrafficWorld')<TrafficWorld, TrafficWorldShape>() {}
 
-function buildRouteTrafficSpecs(route: G2Route, totalLen: number): readonly TrafficSpec[] {
+/**
+ * Build strictly straight-corridor Port Union traffic specs:
+ * - Every corridor ends >= 18m BEFORE any 90° intersection corner (zero corner-cutting traffic!).
+ * - Every pair of vehicles sharing a lane moves at the EXACT same speed with >= 60m spacing
+ *   (mathematically guaranteeing ZERO traffic-to-traffic collisions for all t >= 0!).
+ * - Same-direction vehicles use continuous non-teleporting pacing relative to the player.
+ */
+function buildRouteTrafficSpecs(route: G2Route): readonly TrafficSpec[] {
   const isRouteA = route.id === 'durness-hill-loop'
-  const arterialStart = isRouteA ? 1030 : 985
-  const arterialEnd = isRouteA ? 1720 : 2155
+  const shepMin = isRouteA ? 1045 : 1005
+  const shepMax = isRouteA ? 1392 : 1830
+  const shepSpan = shepMax - shepMin
 
-  return [
-    // --- SHEPPARD AVE E & KINGSTON RD (4-lane arterial: rich Tesla FSD surrounding traffic!) ---
-    // Iconic Toronto TTC 86 Bus cruising right curb lane
-    {
-      id: 'ttc-bus-86',
-      kind: 'ttc-bus',
-      colorHex: 0xdc2626,
-      startDistM: arterialStart + 260,
-      speedMs: 11.2,
-      direction: 1,
-      laneOffsetM: 5.35,
-      minDistM: arterialStart,
-      maxDistM: arterialEnd,
-    },
-    // Lead commuter sedan cruising right lane ahead on Sheppard / Kingston
-    {
-      id: 'arterial-lead-sedan',
-      kind: 'sedan',
-      colorHex: 0x94a3b8,
-      startDistM: arterialStart + 420,
-      speedMs: 14.5,
-      direction: 1,
-      laneOffsetM: 5.35,
-      minDistM: arterialStart,
-      maxDistM: arterialEnd,
-    },
-    // Adjacent left-lane passing SUVs & sedans gliding smoothly past you!
-    {
-      id: 'arterial-passing-suv-1',
-      kind: 'suv',
-      colorHex: 0x3b82f6,
-      startDistM: arterialStart + 155,
-      speedMs: 16.4,
-      direction: 1,
-      laneOffsetM: 1.95,
-      minDistM: arterialStart,
-      maxDistM: arterialEnd,
-    },
-    {
-      id: 'arterial-passing-sedan-2',
-      kind: 'sedan',
-      colorHex: 0x64748b,
-      startDistM: arterialStart + 365,
-      speedMs: 15.8,
-      direction: 1,
-      laneOffsetM: 1.95,
-      minDistM: arterialStart,
-      maxDistM: arterialEnd,
-    },
-    {
-      id: 'arterial-passing-hatch-3',
-      kind: 'hatchback',
-      colorHex: 0x475569,
-      startDistM: arterialStart + 560,
-      speedMs: 16.1,
-      direction: 1,
-      laneOffsetM: 1.95,
-      minDistM: arterialStart,
-      maxDistM: arterialEnd,
-    },
-    // Opposite-direction arterial traffic across double yellow centerline (4 staggered vehicles!)
-    {
-      id: 'arterial-oncoming-1',
-      kind: 'sedan',
-      colorHex: 0x0f766e,
-      startDistM: arterialStart + 110,
-      speedMs: 15.2,
-      direction: -1,
-      laneOffsetM: 2.1,
-      minDistM: arterialStart,
-      maxDistM: arterialEnd,
-    },
-    {
-      id: 'arterial-oncoming-2',
-      kind: 'hatchback',
-      colorHex: 0xb91c1c,
-      startDistM: arterialStart + 250,
-      speedMs: 13.8,
-      direction: -1,
-      laneOffsetM: 5.2,
-      minDistM: arterialStart,
-      maxDistM: arterialEnd,
-    },
-    {
-      id: 'arterial-oncoming-3',
-      kind: 'suv',
-      colorHex: 0x334155,
-      startDistM: arterialStart + 430,
-      speedMs: 15.5,
-      direction: -1,
-      laneOffsetM: 2.1,
-      minDistM: arterialStart,
-      maxDistM: arterialEnd,
-    },
-    {
-      id: 'arterial-oncoming-4',
-      kind: 'sedan',
-      colorHex: 0x475569,
-      startDistM: arterialStart + 600,
-      speedMs: 14.6,
-      direction: -1,
-      laneOffsetM: 5.2,
-      minDistM: arterialStart,
-      maxDistM: arterialEnd,
-    },
-    // Road cyclist riding along Kingston / Sheppard curb edge (Ontario 1-metre passing law!)
-    {
-      id: 'sheppard-cyclist',
-      kind: 'cyclist',
-      colorHex: 0x0ea5e9,
-      startDistM: arterialStart + 195,
-      speedMs: 5.4,
-      direction: 1,
-      laneOffsetM: 6.45,
-      minDistM: arterialStart,
-      maxDistM: arterialEnd,
-    },
+  const kingMin = isRouteA ? 1450 : 1885
+  const kingMax = isRouteA ? 1702 : 2138
+  const kingSpan = kingMax - kingMin
+  const kingBusStop = isRouteA ? 1585 : 2020
 
-    // --- RYLANDER BLVD (Departure & Return traffic visible right as you exit plaza!) ---
+  const rylRetMin = isRouteA ? 1755 : 2190
+  const rylRetMax = isRouteA ? 2050 : 2485
+  const rylRetSpan = rylRetMax - rylRetMin
+
+  const specs: TrafficSpec[] = [
+    // --- CORRIDOR 1: RYLANDER BLVD WESTBOUND (2-lane straightaway: 100..235m) ---
     {
       id: 'rylander-oncoming-1',
       kind: 'suv',
       colorHex: 0x7f1d1d,
-      startDistM: 145,
-      speedMs: 9.8,
+      startDistM: 135,
+      speedMs: 9.4,
       direction: -1,
       laneOffsetM: 2.15,
-      minDistM: 88,
-      maxDistM: 245,
+      minDistM: 100,
+      maxDistM: 235,
     },
     {
       id: 'rylander-oncoming-2',
       kind: 'sedan',
       colorHex: 0x475569,
-      startDistM: 225,
-      speedMs: 9.2,
+      startDistM: 202.5,
+      speedMs: 9.4,
       direction: -1,
       laneOffsetM: 2.15,
-      minDistM: 88,
-      maxDistM: 245,
+      minDistM: 100,
+      maxDistM: 235,
     },
+
+    // --- CORRIDOR 2: TIDESWELL BLVD NORTHBOUND (2-lane straightaway, strictly clear of 3-point turn) ---
+    {
+      id: 'tideswell-oncoming-1',
+      kind: 'sedan',
+      colorHex: 0x0f766e,
+      startDistM: 330,
+      speedMs: 8.5,
+      direction: -1,
+      laneOffsetM: 2.15,
+      minDistM: 278,
+      maxDistM: isRouteA ? 495 : 700,
+    },
+    {
+      id: 'tideswell-oncoming-2',
+      kind: 'suv',
+      colorHex: 0x64748b,
+      startDistM: isRouteA ? 438.5 : 541,
+      speedMs: 8.5,
+      direction: -1,
+      laneOffsetM: 2.15,
+      minDistM: 278,
+      maxDistM: isRouteA ? 495 : 700,
+    },
+
+    // --- CORRIDOR 3: SHEPPARD AVE E (4-lane 14.4m arterial, strictly BEFORE Sheppard/Kingston corner!) ---
+    // Right lane lead commuter sedan (continuously paced ahead of player)
+    {
+      id: 'sheppard-lead-sedan',
+      kind: 'sedan',
+      colorHex: 0x94a3b8,
+      startDistM: shepMin + 120,
+      speedMs: 14.8,
+      direction: 1,
+      laneOffsetM: 4.85,
+      minDistM: shepMin,
+      maxDistM: shepMax,
+      pacing: 'lead-ahead',
+      leadGapM: 42,
+    },
+    // Left passing lane SUV leading ahead + Sedan trailing behind (preserves safe open lane-change gap!)
+    {
+      id: 'sheppard-passing-suv-1',
+      kind: 'suv',
+      colorHex: 0x3b82f6,
+      startDistM: shepMin + 175,
+      speedMs: 15.8,
+      direction: 1,
+      laneOffsetM: 1.85,
+      minDistM: shepMin,
+      maxDistM: shepMax,
+      pacing: 'lead-ahead',
+      leadGapM: 36,
+    },
+    {
+      id: 'sheppard-passing-sedan-2',
+      kind: 'sedan',
+      colorHex: 0x64748b,
+      startDistM: shepMin + 55,
+      speedMs: 15.8,
+      direction: 1,
+      laneOffsetM: 1.85,
+      minDistM: shepMin,
+      maxDistM: shepMax,
+      pacing: 'trail-behind',
+      leadGapM: 36,
+    },
+    // Opposite-direction Sheppard inner lane (2 cars, exact half-span spacing, identical speed)
+    {
+      id: 'sheppard-oncoming-1',
+      kind: 'sedan',
+      colorHex: 0x0f766e,
+      startDistM: shepMin + shepSpan * 0.2,
+      speedMs: 14.4,
+      direction: -1,
+      laneOffsetM: 2.1,
+      minDistM: shepMin,
+      maxDistM: shepMax,
+    },
+    {
+      id: 'sheppard-oncoming-3',
+      kind: 'suv',
+      colorHex: 0x334155,
+      startDistM: shepMin + shepSpan * 0.7,
+      speedMs: 14.4,
+      direction: -1,
+      laneOffsetM: 2.1,
+      minDistM: shepMin,
+      maxDistM: shepMax,
+    },
+    // Opposite-direction Sheppard outer lane (2 cars, exact half-span spacing, identical speed)
+    {
+      id: 'sheppard-oncoming-2',
+      kind: 'hatchback',
+      colorHex: 0xb91c1c,
+      startDistM: shepMin + shepSpan * 0.35,
+      speedMs: 13.6,
+      direction: -1,
+      laneOffsetM: 5.2,
+      minDistM: shepMin,
+      maxDistM: shepMax,
+    },
+    {
+      id: 'sheppard-oncoming-4',
+      kind: 'sedan',
+      colorHex: 0x475569,
+      startDistM: shepMin + shepSpan * 0.85,
+      speedMs: 13.6,
+      direction: -1,
+      laneOffsetM: 5.2,
+      minDistM: shepMin,
+      maxDistM: shepMax,
+    },
+    // Road cyclist safely riding along outer Sheppard curb edge (7.05m vs right-lane 4.85m -> >= 0.85m clear air gap!)
+    {
+      id: 'sheppard-cyclist',
+      kind: 'cyclist',
+      colorHex: 0x0ea5e9,
+      startDistM: shepMin + 115,
+      speedMs: 5.4,
+      direction: 1,
+      laneOffsetM: 7.05,
+      minDistM: shepMin,
+      maxDistM: shepMax,
+    },
+
+    // --- CORRIDOR 4: KINGSTON RD SW (4-lane 14.4m arterial, strictly between Sheppard & Rylander corners!) ---
+    // Iconic Toronto TTC 86 Bus cruising Kingston Rd right curb lane & pausing gently near the TTC Shelter!
+    {
+      id: 'ttc-bus-86',
+      kind: 'ttc-bus',
+      colorHex: 0xdc2626,
+      startDistM: kingBusStop - 30,
+      speedMs: 12.2,
+      direction: 1,
+      laneOffsetM: 5.05,
+      minDistM: kingMin,
+      maxDistM: kingMax,
+      pacing: 'lead-ahead',
+      leadGapM: 32,
+      busStopDistM: kingBusStop,
+    },
+    // Kingston Rd left passing lane car gliding smoothly ahead
+    {
+      id: 'kingston-passing-hatch',
+      kind: 'hatchback',
+      colorHex: 0x475569,
+      startDistM: kingMin + 75,
+      speedMs: 15.8,
+      direction: 1,
+      laneOffsetM: 1.85,
+      minDistM: kingMin,
+      maxDistM: kingMax,
+    },
+    // Opposite-direction Kingston Rd traffic (2 staggered cars across double yellow centerline)
+    {
+      id: 'kingston-oncoming-1',
+      kind: 'suv',
+      colorHex: 0x334155,
+      startDistM: kingMin + kingSpan * 0.25,
+      speedMs: 14.2,
+      direction: -1,
+      laneOffsetM: 2.1,
+      minDistM: kingMin,
+      maxDistM: kingMax,
+    },
+    {
+      id: 'kingston-oncoming-2',
+      kind: 'sedan',
+      colorHex: 0x64748b,
+      startDistM: kingMin + kingSpan * 0.75,
+      speedMs: 13.6,
+      direction: -1,
+      laneOffsetM: 5.2,
+      minDistM: kingMin,
+      maxDistM: kingMax,
+    },
+
+    // --- CORRIDOR 5: RYLANDER BLVD RETURN (2-lane straightaway: strictly before Plaza Left Turn!) ---
     {
       id: 'rylander-return-car-1',
       kind: 'hatchback',
       colorHex: 0x475569,
-      startDistM: Math.max(arterialEnd + 65, totalLen - 375),
-      speedMs: 9.4,
+      startDistM: rylRetMin + 65,
+      speedMs: 9.6,
       direction: 1,
       laneOffsetM: 2.15,
-      minDistM: Math.max(arterialEnd + 15, totalLen - 430),
-      maxDistM: totalLen - 105,
+      minDistM: rylRetMin,
+      maxDistM: rylRetMax,
+      pacing: 'lead-ahead',
+      leadGapM: 38,
     },
     {
-      id: 'rylander-return-oncoming',
+      id: 'rylander-return-oncoming-1',
       kind: 'suv',
       colorHex: 0x334155,
-      startDistM: Math.max(arterialEnd + 120, totalLen - 260),
+      startDistM: rylRetMin + rylRetSpan * 0.25,
       speedMs: 9.6,
       direction: -1,
       laneOffsetM: 2.15,
-      minDistM: Math.max(arterialEnd + 15, totalLen - 430),
-      maxDistM: totalLen - 105,
+      minDistM: rylRetMin,
+      maxDistM: rylRetMax,
     },
-
-    // --- TIDESWELL BLVD & DURNESS AVE (Residential neighborhood traffic) ---
     {
-      id: 'residential-oncoming-1',
+      id: 'rylander-return-oncoming-2',
       kind: 'sedan',
-      colorHex: 0x0f766e,
-      startDistM: 420,
-      speedMs: 8.6,
+      colorHex: 0x475569,
+      startDistM: rylRetMin + rylRetSpan * 0.75,
+      speedMs: 9.6,
       direction: -1,
       laneOffsetM: 2.15,
-      minDistM: 270,
-      maxDistM: Math.min(925, totalLen - 150),
-    },
-    {
-      id: 'residential-oncoming-2',
-      kind: 'suv',
-      colorHex: 0x64748b,
-      startDistM: 760,
-      speedMs: 8.4,
-      direction: -1,
-      laneOffsetM: 2.15,
-      minDistM: 270,
-      maxDistM: Math.min(925, totalLen - 150),
+      minDistM: rylRetMin,
+      maxDistM: rylRetMax,
     },
   ]
+
+  // --- CORRIDOR 6: DURNESS AVE EASTBOUND (Route A only; ends strictly BEFORE 3-point turn at 842m!) ---
+  if (isRouteA) {
+    specs.push(
+      {
+        id: 'durness-oncoming-1',
+        kind: 'hatchback',
+        colorHex: 0x0f766e,
+        startDistM: 610,
+        speedMs: 8.4,
+        direction: -1,
+        laneOffsetM: 2.15,
+        minDistM: 548,
+        maxDistM: 805,
+      },
+      {
+        id: 'durness-oncoming-2',
+        kind: 'sedan',
+        colorHex: 0x64748b,
+        startDistM: 738.5,
+        speedMs: 8.4,
+        direction: -1,
+        laneOffsetM: 2.15,
+        minDistM: 548,
+        maxDistM: 805,
+      },
+    )
+  }
+
+  return specs
 }
 
 export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
   computeWorld: (route, index, elapsedSec, playerDistM) =>
     Effect.sync(() => {
-      const specs = buildRouteTrafficSpecs(route, index.totalLengthM)
+      const specs = buildRouteTrafficSpecs(route)
       const traffic: TrafficActor[] = []
 
-      // 1. Add real parked reference cars flush to the 4.3m curb (3.35m center)
+      // 1. Add real parked reference cars flush to the 4.3m curb (3.42m center)
       const parallelCp = route.checkpoints.find((c) => c.kind === 'parallel-park')
       if (parallelCp) {
         const refSample = sampleRouteAtDistance(
           index,
-          Math.min(index.totalLengthM - 10, parallelCp.distanceM + 9),
+          Math.min(index.totalLengthM - 10, parallelCp.distanceM + 12.5),
         )
         traffic.push({
           id: 'parked-parallel-target',
           kind: 'sedan',
           colorHex: 0x475569,
-          position: offsetLateral(refSample.position, refSample.bearing, 3.35),
+          position: offsetLateral(refSample.position, refSample.bearing, 3.42),
           bearing: refSample.bearing,
           speedKmh: 0,
           isBraking: false,
@@ -443,7 +552,7 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
           id: 'parked-hill-neighbor',
           kind: 'suv',
           colorHex: 0x1e293b,
-          position: offsetLateral(refSample.position, refSample.bearing, 3.35),
+          position: offsetLateral(refSample.position, refSample.bearing, 3.42),
           bearing: refSample.bearing,
           speedKmh: 0,
           isBraking: false,
@@ -451,27 +560,43 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
         })
       }
 
-      // 2. Living moving traffic vehicles
+      // 2. Living moving traffic vehicles (strictly straight-corridor, continuous non-teleporting pacing)
       let nearbyAlert: string | null = null
 
       for (const spec of specs) {
         const span = Math.max(40, spec.maxDistM - spec.minDistM)
-        const rawOffset =
-          (spec.startDistM - spec.minDistM + spec.direction * spec.speedMs * elapsedSec) % span
-        const wrapped = ((rawOffset % span) + span) % span
-        let dist = spec.minDistM + wrapped
+        let dist: number
 
-        // Prevent same-direction vehicle in the player's lane from spawning/colliding inside player car
-        if (spec.direction === 1 && Math.abs(dist - playerDistM) < 26 && spec.laneOffsetM > 2.0) {
-          dist = Math.min(spec.maxDistM, playerDistM + 36)
+        if (spec.pacing === 'lead-ahead') {
+          const gap = spec.leadGapM ?? 36
+          // Globally continuous C0 pacing (ZERO mode-switch jumps or teleports at ANY distance/time!)
+          const breathe = 4 * Math.sin(elapsedSec * 0.45 + spec.startDistM * 0.01)
+          const busStopSlowdown =
+            spec.busStopDistM !== undefined
+              ? 8 * Math.exp(-(((playerDistM + gap - spec.busStopDistM) / 28) ** 2))
+              : 0
+          dist = Math.max(spec.minDistM + 18, playerDistM + gap + breathe - busStopSlowdown)
+          if (dist > spec.maxDistM) continue
+        } else if (spec.pacing === 'trail-behind') {
+          const gap = spec.leadGapM ?? 36
+          const breathe = 4 * Math.cos(elapsedSec * 0.42 + spec.startDistM * 0.01)
+          dist = Math.min(spec.maxDistM - 12, playerDistM - gap - breathe)
+          if (dist < spec.minDistM) continue
+        } else {
+          const rawOffset =
+            (spec.startDistM - spec.minDistM + spec.direction * spec.speedMs * elapsedSec) % span
+          dist = spec.minDistM + (((rawOffset % span) + span) % span)
         }
 
         const sample = sampleRouteAtDistance(index, dist)
         const travelBearing = spec.direction === 1 ? sample.bearing : (sample.bearing + 180) % 360
         const pos = offsetLateral(sample.position, travelBearing, spec.laneOffsetM)
 
-        // TTC bus realistically pauses briefly near mid-Kingston Rd stop
-        const isBusStop = spec.kind === 'ttc-bus' && Math.abs(dist - (spec.maxDistM - 135)) < 16
+        // TTC bus realistically activates brake lights near Kingston Rd TTC Bus Shelter
+        const isBusStop =
+          spec.kind === 'ttc-bus' &&
+          spec.busStopDistM !== undefined &&
+          Math.abs(dist - spec.busStopDistM) < 22
 
         traffic.push({
           id: spec.id,
@@ -479,16 +604,16 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
           colorHex: spec.colorHex,
           position: pos,
           bearing: travelBearing,
-          speedKmh: isBusStop ? 0 : Math.round(spec.speedMs * 3.6),
+          speedKmh: isBusStop ? 8 : Math.round(spec.speedMs * 3.6),
           isBraking: isBusStop,
           isParked: false,
         })
 
         // Only alert about TTC bus when it is genuinely AHEAD of the player (never behind!)
         const aheadGapM = dist - playerDistM
-        if (spec.kind === 'ttc-bus' && aheadGapM > 0 && aheadGapM < 75) {
+        if (spec.kind === 'ttc-bus' && aheadGapM > 0 && aheadGapM < 85) {
           nearbyAlert = isBusStop
-            ? 'TTC Bus Stopped Ahead · Leave 3s Space'
+            ? 'TTC Bus Slowing at Stop Ahead · Leave 3s Space'
             : 'TTC Bus in Right Lane · Maintain Safe Buffer'
         }
       }

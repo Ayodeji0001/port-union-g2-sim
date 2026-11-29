@@ -284,9 +284,9 @@ describe('Effect-TS SimulationEngine', () => {
   it('only shows the TTC Bus nearby alert when the bus is AHEAD of the player, never behind', () => {
     const program = Effect.gen(function* () {
       const tw = yield* TrafficWorld
-      // At elapsedSec = 0, TTC bus starts at arterialStart + 260 = 1290m on Route A
-      const aheadWorld = yield* tw.computeWorld(routeA, indexA, 0, 1245) // bus is 45m AHEAD
-      const behindWorld = yield* tw.computeWorld(routeA, indexA, 0, 1340) // bus is 50m BEHIND
+      // TTC Bus 86 serves Kingston Rd (1450..1702m on Route A, right by the Kingston Rd TTC Bus Shelter at 1585m)
+      const aheadWorld = yield* tw.computeWorld(routeA, indexA, 0, 1545) // bus is ~32m AHEAD on Kingston Rd
+      const behindWorld = yield* tw.computeWorld(routeA, indexA, 0, 1790) // player already turned onto Rylander; bus is BEHIND
       return { aheadAlert: aheadWorld.nearbyAlert, behindAlert: behindWorld.nearbyAlert }
     })
     const { aheadAlert, behindAlert } = Effect.runSync(
