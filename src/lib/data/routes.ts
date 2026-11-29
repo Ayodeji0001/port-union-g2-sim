@@ -46,7 +46,7 @@ const RAW_ROUTES = [
       },
       {
         id: 'r1-rylander-exit',
-        distanceM: 74,
+        distanceM: 70,
         instruction: 'Stop & Turn Left onto Rylander Blvd',
         street: 'Rylander Boulevard (Westbound)',
         laneGuidance: 'Full stop before sidewalk · Signal Left',
@@ -84,7 +84,7 @@ const RAW_ROUTES = [
       },
       {
         id: 'r1-tideswell-right',
-        distanceM: 247,
+        distanceM: 244,
         instruction: 'All-Way Stop · Turn Right onto Tideswell Blvd',
         street: 'Tideswell Boulevard (Northbound)',
         laneGuidance: 'Full Stop Behind White Bar · Right Lane · 40 km/h',
@@ -244,7 +244,7 @@ const RAW_ROUTES = [
       },
       {
         id: 'r1-durnford-left',
-        distanceM: 934,
+        distanceM: 931,
         instruction: 'Stop Sign · Turn Left onto Durnford Rd',
         street: 'Durnford Road (Northbound)',
         laneGuidance: '3-Sec Stop Behind White Line · Left Turn Arc',
@@ -269,7 +269,7 @@ const RAW_ROUTES = [
       },
       {
         id: 'r1-sheppard-right',
-        distanceM: 1010,
+        distanceM: 1007,
         instruction: 'Turn Right onto Sheppard Ave E → Accelerate to 60',
         street: 'Sheppard Avenue East (Eastbound · 60 km/h)',
         laneGuidance: 'Enter Rightmost Lane · Smoothly Build to 60 km/h',
@@ -334,7 +334,7 @@ const RAW_ROUTES = [
       },
       {
         id: 'r1-kingston-right',
-        distanceM: 1416,
+        distanceM: 1413,
         instruction: 'Turn Right onto Kingston Rd',
         street: 'Kingston Road (Southwestbound · 60 km/h)',
         laneGuidance: 'Right Curb Lane · Watch Crosswalk & Fast Flow',
@@ -491,7 +491,7 @@ const RAW_ROUTES = [
       },
       {
         id: 'r2-rylander-exit',
-        distanceM: 74,
+        distanceM: 70,
         instruction: 'Stop & Turn Left onto Rylander Blvd',
         street: 'Rylander Boulevard (Westbound)',
         laneGuidance: 'Stop Before Sidewalk · Signal Left · 40 km/h',
@@ -515,7 +515,7 @@ const RAW_ROUTES = [
       },
       {
         id: 'r2-tideswell-right',
-        distanceM: 247,
+        distanceM: 244,
         instruction: 'All-Way Stop · Turn Right onto Tideswell Blvd',
         street: 'Tideswell Boulevard (Northbound · 40 km/h)',
         laneGuidance: '3-Sec Stop Behind White Line · Right Curb Lane',
@@ -648,7 +648,7 @@ const RAW_ROUTES = [
       },
       {
         id: 'r2-sheppard-right',
-        distanceM: 964,
+        distanceM: 961,
         instruction: 'Stop & Turn Right onto Sheppard Ave E → 60 km/h',
         street: 'Sheppard Avenue East (Southeastbound · 60 km/h)',
         laneGuidance: 'Stop Behind Line · Enter Right Lane · Build to 60',
@@ -710,7 +710,7 @@ const RAW_ROUTES = [
       },
       {
         id: 'r2-kingston-right',
-        distanceM: 1853,
+        distanceM: 1850,
         instruction: 'Turn Right onto Kingston Rd',
         street: 'Kingston Road (Southwestbound · 60 km/h)',
         laneGuidance: 'Right Curb Lane · Watch Pedestrians & Flow',

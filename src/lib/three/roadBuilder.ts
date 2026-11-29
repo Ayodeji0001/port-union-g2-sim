@@ -269,12 +269,26 @@ function createLaneArrowTexture(kind: 'straight' | 'right' | 'left'): THREE.Canv
 
 /** Build a continuous 3D road ribbon mesh along [x,z] polyline points with accurate world-space UVs */
 export function buildRoadRibbonGeometry(
-  pts: readonly (readonly [number, number])[],
+  rawPts: readonly (readonly [number, number])[],
   width: number,
   yOffset: number,
   uvTileLengthM: number,
 ): THREE.BufferGeometry | null {
-  if (pts.length < 2) return null
+  if (rawPts.length < 2) return null
+
+  // Subdivide segments > 10m so asphalt, lane markings, and the 3m-sampled Tesla FSD blue ribbon
+  // follow the exact same smooth Durness Ave hill elevation curve (zero buried ribbon at hill base!)
+  const pts: [number, number][] = [[rawPts[0][0], rawPts[0][1]]]
+  for (let i = 1; i < rawPts.length; i++) {
+    const [x0, z0] = rawPts[i - 1]
+    const [x1, z1] = rawPts[i]
+    const segLen = Math.hypot(x1 - x0, z1 - z0)
+    const steps = Math.max(1, Math.ceil(segLen / 10))
+    for (let s = 1; s <= steps; s++) {
+      const t = s / steps
+      pts.push([x0 + (x1 - x0) * t, z0 + (z1 - z0) * t])
+    }
+  }
 
   const positions: number[] = []
   const normals: number[] = []

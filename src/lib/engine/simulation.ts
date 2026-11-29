@@ -107,7 +107,7 @@ export function getCheckpointContext(
   let next: RouteCheckpoint | null = checkpoints[1] ?? null
 
   for (let i = 0; i < checkpoints.length; i++) {
-    if (distanceM >= checkpoints[i].distanceM - 2) {
+    if (distanceM >= checkpoints[i].distanceM) {
       prev = i > 0 ? checkpoints[i - 1] : null
       active = checkpoints[i]
       next = checkpoints[i + 1] ?? null
@@ -139,30 +139,50 @@ function computeSmoothedKinematics(
     ctx.active.speedLimitKmh,
   )
 
-  // Smoothly blend lane offsets across road-width / lane-scene transitions (zero sudden lateral jumps!)
-  // Keep parallel-park & uphill-park bypass arcs unblended so clearance around parked cars is guaranteed.
+  let lateralOffsetM = cur.lateralOffsetM
+
+  // 1. Smoothly blend lane offsets across road-width / lane-scene transitions (ZERO dwell teleports or skip-backs!)
+  // NOTE: Intentionally independent of `isDwelling` so flipping dwell true<->false NEVER causes a lateral jump!
   const isBypassScene =
     ctx.active.laneScene === 'parallel-park' || ctx.active.laneScene === 'uphill-park'
-  if (ctx.prev && !isDwelling && !isBypassScene && distSinceActive < 36) {
+  if (ctx.prev && !isBypassScene) {
     const prevBase = computePlayerKinematics(
       ctx.prev.laneScene,
-      Math.max(40, ctx.active.distanceM - ctx.prev.distanceM),
+      Math.max(50, ctx.active.distanceM - ctx.prev.distanceM),
       0,
       bearingNow,
       bearingAhead,
       false,
       ctx.prev.speedLimitKmh,
     )
-    const rawT = Math.max(0, Math.min(1, distSinceActive / 36))
-    const blend = rawT * rawT * (3 - 2 * rawT)
-    return {
-      lateralOffsetM:
-        prevBase.lateralOffsetM + (cur.lateralOffsetM - prevBase.lateralOffsetM) * blend,
-      wheelSteerDeg: cur.wheelSteerDeg,
+    // When turning right from a 2-lane street (<=2.3m) onto a 4-lane arterial (>=4.5m),
+    // wait until AFTER rounding the corner apex (16m) before expanding into the 5.35m curb lane!
+    const isTwoToFourLane = prevBase.lateralOffsetM <= 2.4 && cur.lateralOffsetM >= 4.5
+    const blendStart = isTwoToFourLane ? 16 : 0
+    const blendSpan = isTwoToFourLane ? 34 : 36
+    if (distSinceActive < blendStart + blendSpan) {
+      const rawT = Math.max(0, Math.min(1, (distSinceActive - blendStart) / blendSpan))
+      const blend = rawT * rawT * (3 - 2 * rawT)
+      lateralOffsetM =
+        prevBase.lateralOffsetM + (cur.lateralOffsetM - prevBase.lateralOffsetM) * blend
     }
   }
 
-  return cur
+  // 2. Smooth pre-approach pull-in to curb (2.15m -> 2.78m) when approaching parallel-park / uphill-park!
+  if (
+    ctx.next &&
+    (ctx.next.laneScene === 'parallel-park' || ctx.next.laneScene === 'uphill-park') &&
+    ctx.distanceToNextM < 18
+  ) {
+    const rawT = Math.max(0, Math.min(1, (18 - ctx.distanceToNextM) / 18))
+    const pullIn = rawT * rawT * (3 - 2 * rawT)
+    lateralOffsetM = lateralOffsetM + (2.78 - lateralOffsetM) * pullIn
+  }
+
+  return {
+    lateralOffsetM,
+    wheelSteerDeg: cur.wheelSteerDeg,
+  }
 }
 
 export function offsetPathIntoRightLane(

@@ -1,8 +1,8 @@
 import { Effect, Layer, ManagedRuntime } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { G2_ROUTES } from '../data/routes'
-import { lngLatToWorldXZ } from '../three/worldLayout'
-import { buildRouteIndex } from './geo'
+import { computeRouteRoadFurniture, lngLatToWorldXZ } from '../three/worldLayout'
+import { buildRouteIndex, sampleRouteAtDistance } from './geo'
 import { SimulationEngine, SimulationEngineLive } from './simulation'
 import { type TrafficVehicleKind, TrafficWorld, TrafficWorldLive } from './traffic'
 
@@ -185,6 +185,165 @@ describe('Real-Time 20 Hz Traffic & Collision Frame Auditor (Route A + Route B)'
       expect(playerCollisions).toEqual([])
       expect(trafficCollisions).toEqual([])
       expect(midRoadTeleports).toEqual([])
+    })
+
+    it(`runs ${route.id} at 20 Hz with ZERO player teleports/skip-backs, ZERO dwell snaps, and exact front-bumper stop alignment behind every white stop bar`, () => {
+      const idx = buildRouteIndex(route.coordinates)
+      const furniture = computeRouteRoadFurniture()
+      let state = runtime.runSync(
+        Effect.gen(function* () {
+          const eng = yield* SimulationEngine
+          return { ...(yield* eng.createInitialState(route)), isPlaying: true, speedMultiplier: 1 }
+        }),
+      )
+
+      const dt = 0.05
+      let elapsed = 0
+      let prevPos: readonly [number, number] | null = null
+      let prevLat: number | null = null
+      let prevSpeedKmh: number | null = null
+      let prevWasApproachingStopId: string | null = null
+      const playerJumps: string[] = []
+      const stopAlignmentErrors: string[] = []
+      const approachSpeedSpikes: string[] = []
+      const checkedStopIds = new Set<string>()
+
+      for (let step = 0; step < 9000 && !state.completed; step++) {
+        elapsed += dt
+        const frame = runtime.runSync(
+          Effect.gen(function* () {
+            const eng = yield* SimulationEngine
+            return yield* eng.computeFrame(route, idx, state)
+          }),
+        )
+        const [px, pz] = lngLatToWorldXZ(frame.position)
+
+        if (prevPos !== null && prevLat !== null) {
+          const moveM = Math.hypot(px - prevPos[0], pz - prevPos[1])
+          const dLat = Math.abs(frame.lateralOffsetM - prevLat)
+          const rad = (frame.bearing * Math.PI) / 180
+          const fwdDot = (px - prevPos[0]) * Math.sin(rad) + (pz - prevPos[1]) * -Math.cos(rad)
+
+          if (moveM > 1.35 || dLat > 0.22 || fwdDot < -0.05) {
+            if (playerJumps.length < 10) {
+              playerJumps.push(
+                `t=${elapsed.toFixed(2)}s d=${frame.distanceM.toFixed(1)}m cp=${frame.activeCheckpoint.id} dwell=${frame.isDwelling} move=${moveM.toFixed(2)}m dLat=${dLat.toFixed(2)}m fwd=${fwdDot.toFixed(2)}m`,
+              )
+            }
+          }
+        }
+
+        // Check EVERY STOP / Signal intersection dwell against its painted white stop bar & crosswalk
+        const cp = frame.activeCheckpoint
+        const isIntersectionStop =
+          frame.isDwelling &&
+          (cp.kind === 'stop-sign' ||
+            (cp.kind === 'turn-right' && Boolean(cp.dwellSeconds && cp.dwellSeconds > 0)))
+        if (isIntersectionStop && !checkedStopIds.has(cp.id)) {
+          checkedStopIds.add(cp.id)
+          let nearestCw = furniture.crosswalks[0]
+          let bestD = Number.POSITIVE_INFINITY
+          for (const cw of furniture.crosswalks) {
+            const d = Math.hypot(px - cw.x, pz - cw.z)
+            if (d < bestD) {
+              bestD = d
+              nearestCw = cw
+            }
+          }
+          if (!nearestCw || bestD > 20) {
+            stopAlignmentErrors.push(
+              `${cp.id}: no crosswalk within 20m (best=${bestD.toFixed(1)}m)`,
+            )
+          } else {
+            const cwRad = (nearestCw.bearingDeg * Math.PI) / 180
+            const fx = Math.sin(cwRad)
+            const fz = -Math.cos(cwRad)
+            // Stop bar center is 2.5m behind crosswalk center; stop bar thickness is 0.56m (rear edge at -2.78m)
+            const stopBarRearX = nearestCw.x - fx * 2.78
+            const stopBarRearZ = nearestCw.z - fz * 2.78
+            // Signed forward distance from Tesla front bumper (2.125m ahead of car center) to rear edge of white stop bar
+            const centerToBarRear = (stopBarRearX - px) * fx + (stopBarRearZ - pz) * fz
+            const frontBumperClearanceM = centerToBarRear - 2.125
+
+            const approachBrg = sampleRouteAtDistance(idx, Math.max(0, cp.distanceM - 10)).bearing
+            const cwSkewDeg = Math.abs(
+              ((((nearestCw.bearingDeg - approachBrg) % 360) + 540) % 360) - 180,
+            )
+            const carSkewDeg = Math.abs(
+              ((((frame.bearing - nearestCw.bearingDeg) % 360) + 540) % 360) - 180,
+            )
+
+            if (frontBumperClearanceM < 0.3 || frontBumperClearanceM > 2.2) {
+              stopAlignmentErrors.push(
+                `${cp.id}: frontBumperClearanceM=${frontBumperClearanceM.toFixed(2)}m (expected 0.30..2.20m behind white stop bar)`,
+              )
+            }
+            if (cwSkewDeg > 5.5) {
+              stopAlignmentErrors.push(
+                `${cp.id}: crosswalk skewed ${cwSkewDeg.toFixed(1)}° from straight approach`,
+              )
+            }
+            if (carSkewDeg > 6.5) {
+              stopAlignmentErrors.push(
+                `${cp.id}: car stopped skewed ${carSkewDeg.toFixed(1)}° relative to crosswalk`,
+              )
+            }
+          }
+        }
+
+        // Ensure smooth monotonic braking within the final 25m approaching any dwell stop (zero 5->11 km/h speed blips!)
+        const upcomingDwell =
+          !frame.isDwelling &&
+          frame.nextCheckpoint &&
+          frame.nextCheckpoint.dwellSeconds &&
+          frame.nextCheckpoint.dwellSeconds > 0 &&
+          frame.distanceToNextM <= 25
+            ? frame.nextCheckpoint.id
+            : null
+        if (
+          upcomingDwell &&
+          prevWasApproachingStopId === upcomingDwell &&
+          prevSpeedKmh !== null &&
+          frame.speedKmh > prevSpeedKmh + 1
+        ) {
+          if (approachSpeedSpikes.length < 10) {
+            approachSpeedSpikes.push(
+              `t=${elapsed.toFixed(2)}s d=${frame.distanceM.toFixed(1)}m approaching ${upcomingDwell}: speed spiked ${prevSpeedKmh}->${frame.speedKmh} km/h`,
+            )
+          }
+        }
+        // Also ensure no premature speed jump between approaching a dwell and entering dwell!
+        if (
+          !frame.isDwelling &&
+          prevWasApproachingStopId !== null &&
+          upcomingDwell === null &&
+          prevSpeedKmh !== null &&
+          frame.speedKmh > prevSpeedKmh + 2
+        ) {
+          if (approachSpeedSpikes.length < 10) {
+            approachSpeedSpikes.push(
+              `t=${elapsed.toFixed(2)}s d=${frame.distanceM.toFixed(1)}m premature flip before ${prevWasApproachingStopId}: speed spiked ${prevSpeedKmh}->${frame.speedKmh} km/h`,
+            )
+          }
+        }
+
+        prevPos = [px, pz]
+        prevLat = frame.lateralOffsetM
+        prevSpeedKmh = frame.speedKmh
+        prevWasApproachingStopId = upcomingDwell
+
+        state = runtime.runSync(
+          Effect.gen(function* () {
+            const eng = yield* SimulationEngine
+            return yield* eng.step(route, idx, state, dt, { quizMode: false })
+          }),
+        )
+      }
+
+      expect(checkedStopIds.size).toBeGreaterThanOrEqual(4)
+      expect(playerJumps).toEqual([])
+      expect(stopAlignmentErrors).toEqual([])
+      expect(approachSpeedSpikes).toEqual([])
     })
   }
 })

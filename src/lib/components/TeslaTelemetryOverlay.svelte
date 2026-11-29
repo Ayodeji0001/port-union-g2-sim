@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Bus, Car, Eye, Sparkles } from 'lucide-svelte'
   import type { ManeuverGuideId, MapTheme } from '$lib/domain/schema'
-  import type { SimFrame } from '$lib/engine/simulation'
+  import { selectBannerCheckpoint, type SimFrame } from '$lib/engine/simulation'
   import type { WorldSnapshot } from '$lib/engine/traffic'
   import type { DriveCameraStyle } from '$lib/three/worldEngine'
 
@@ -20,12 +20,13 @@
   const leftOn = $derived(frame.signal === 'left' || frame.signal === 'hazard')
   const rightOn = $derived(frame.signal === 'right' || frame.signal === 'hazard')
   const activeCp = $derived(frame.activeCheckpoint)
+  const bannerCp = $derived(selectBannerCheckpoint(frame))
 
   const whisperText = $derived(
     world.nearbyAlert
       ? world.nearbyAlert
-      : frame.isDwelling || activeCp.maneuverGuideId || frame.signal !== 'none'
-        ? activeCp.examinerChecks[0]
+      : frame.isDwelling || bannerCp.maneuverGuideId || frame.signal !== 'none'
+        ? bannerCp.examinerChecks[0]
         : null,
   )
 </script>
@@ -182,10 +183,10 @@
         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
       {/if}
       <span class="truncate">{whisperText}</span>
-      {#if activeCp.maneuverGuideId && !world.nearbyAlert}
+      {#if bannerCp.maneuverGuideId && !world.nearbyAlert}
         <button
           type="button"
-          onclick={() => activeCp.maneuverGuideId && onOpenManeuver(activeCp.maneuverGuideId)}
+          onclick={() => bannerCp.maneuverGuideId && onOpenManeuver(bannerCp.maneuverGuideId)}
           class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold shrink-0 cursor-pointer"
         >
           <Sparkles class="w-2.5 h-2.5" />
