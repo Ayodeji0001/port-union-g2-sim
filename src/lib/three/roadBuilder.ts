@@ -591,9 +591,9 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     tmpPos.set(cw.x, cy, cw.z)
     tmpMat4.compose(tmpPos, tmpQuat, tmpScale)
 
-    const stopBar = new THREE.PlaneGeometry(cw.roadWidth * 0.44, 0.56)
+    const stopBar = new THREE.PlaneGeometry(cw.roadWidth * 0.46, 0.56)
     stopBar.rotateX(-Math.PI / 2)
-    stopBar.translate(cw.roadWidth * 0.24, 0, 2.5)
+    stopBar.translate(cw.roadWidth * 0.25, 0, 2.5)
     stopBar.applyMatrix4(tmpMat4)
     whitePaintGeos.push(stopBar)
 

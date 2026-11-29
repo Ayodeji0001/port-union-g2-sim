@@ -397,15 +397,15 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
   ) => {
     // Sample strictly on the DEAD-STRAIGHT approach (stopDistM - 6m) so the crosswalk, white STOP bar,
     // and STOP sign are 100% perpendicular to the street (never crooked inside the intersection curve!).
-    // Project +5.75m straight ahead from stopDistM for the crosswalk center: since roadBuilder.ts paints
-    // the 0.56m white STOP bar 2.5m BEHIND the crosswalk center, the stop bar sits at stopDistM + 3.25m,
-    // placing its rear edge ~0.85m cleanly AHEAD of the 4.25m Tesla's front bumper (+2.125m)!
+    // Project +6.5m straight ahead from stopDistM for the crosswalk center: since roadBuilder.ts paints
+    // the 0.56m white STOP bar 2.5m BEHIND the crosswalk center, the stop bar sits at stopDistM + 4.0m,
+    // placing its rear edge ~1.60m cleanly AHEAD of the 4.25m Tesla's front bumper (+2.125m) and >=3.2m before crosswalk!
     const stopSample = sampleRouteAtDistance(idx, stopDistM)
     const straightApproach = sampleRouteAtDistance(idx, Math.max(0, stopDistM - 6))
     const straightBrg = straightApproach.bearing
     const forwardAxisBrg = (straightBrg + 270) % 360
-    const cwCoord = offsetCoordLateral(stopSample.position, forwardAxisBrg, 5.75)
-    const barCoord = offsetCoordLateral(stopSample.position, forwardAxisBrg, 3.25)
+    const cwCoord = offsetCoordLateral(stopSample.position, forwardAxisBrg, 6.5)
+    const barCoord = offsetCoordLateral(stopSample.position, forwardAxisBrg, 4.0)
     const [cx, cz] = lngLatToWorldXZ(cwCoord)
     crosswalks.push({
       id: `cw-${id}`,
@@ -456,14 +456,14 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
       })
     }
 
-    // Clean asphalt intersection pad centered at corner vertex (stopDistM + 16m) so lines don't criss-cross
+    // Clean asphalt intersection pad centered at corner vertex (stopDistM + 16m) so cross-street lines never slice crosswalks
     const cornerSample = sampleRouteAtDistance(idx, Math.min(idx.totalLengthM - 1, stopDistM + 16))
     const [ix, iz] = lngLatToWorldXZ(cornerSample.position)
     intersectionPads.push({
       id: `pad-${id}`,
       x: ix,
       z: iz,
-      radius: roadWidth * 0.62,
+      radius: roadWidth * 0.72,
     })
   }
 

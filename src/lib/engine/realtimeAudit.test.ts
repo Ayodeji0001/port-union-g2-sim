@@ -273,9 +273,9 @@ describe('Real-Time 20 Hz Traffic & Collision Frame Auditor (Route A + Route B)'
               ((((frame.bearing - nearestCw.bearingDeg) % 360) + 540) % 360) - 180,
             )
 
-            if (frontBumperClearanceM < 0.3 || frontBumperClearanceM > 2.2) {
+            if (frontBumperClearanceM < 1.15 || frontBumperClearanceM > 2.4) {
               stopAlignmentErrors.push(
-                `${cp.id}: frontBumperClearanceM=${frontBumperClearanceM.toFixed(2)}m (expected 0.30..2.20m behind white stop bar)`,
+                `${cp.id}: frontBumperClearanceM=${frontBumperClearanceM.toFixed(2)}m (expected 1.15..2.40m behind white stop bar, >=2.75m before crosswalk)`,
               )
             }
             if (cwSkewDeg > 5.5) {
@@ -344,6 +344,52 @@ describe('Real-Time 20 Hz Traffic & Collision Frame Auditor (Route A + Route B)'
       expect(playerJumps).toEqual([])
       expect(stopAlignmentErrors).toEqual([])
       expect(approachSpeedSpikes).toEqual([])
+    })
+
+    it(`guarantees ZERO reversing traffic vehicles on ${route.id} during BOTH paused/stopped holds and live driving`, () => {
+      const idx = buildRouteIndex(route.coordinates)
+      const reversingErrors: string[] = []
+      const testDists = [0, 70, 244, 1007, 1150, 1413, 1520, 1850]
+
+      for (const playerDist of testDists) {
+        const clampedDist = Math.min(idx.totalLengthM - 10, playerDist)
+        const prev = new Map<string, readonly [number, number]>()
+        for (let t = 0; t <= 20; t += 0.1) {
+          const w = runtime.runSync(
+            Effect.gen(function* () {
+              const tw = yield* TrafficWorld
+              return yield* tw.computeWorld(route, idx, t, clampedDist)
+            }),
+          )
+          const seen = new Set<string>()
+          for (const a of w.traffic) {
+            if (a.isParked) continue
+            seen.add(a.id)
+            const [ax, az] = lngLatToWorldXZ(a.position)
+            const p = prev.get(a.id)
+            if (p) {
+              const stepM = Math.hypot(ax - p[0], az - p[1])
+              if (stepM < 40) {
+                const rad = (a.bearing * Math.PI) / 180
+                const fwdDot = (ax - p[0]) * Math.sin(rad) + (az - p[1]) * -Math.cos(rad)
+                if (fwdDot < -0.01) {
+                  if (reversingErrors.length < 10) {
+                    reversingErrors.push(
+                      `${a.id}@d=${clampedDist} t=${t.toFixed(1)}s moved backwards ${fwdDot.toFixed(3)}m`,
+                    )
+                  }
+                }
+              }
+            }
+            prev.set(a.id, [ax, az])
+          }
+          for (const id of prev.keys()) {
+            if (!seen.has(id)) prev.delete(id)
+          }
+        }
+      }
+
+      expect(reversingErrors).toEqual([])
     })
   }
 })

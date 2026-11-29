@@ -21,7 +21,6 @@ export type PlayerVehicleId = 'tesla' | 'coupe' | 'hatchback'
 interface LoadedAssets {
   tesla?: THREE.Group
   coupe?: THREE.Group
-  truck?: THREE.Group
 }
 
 interface PlayerCarRig {
@@ -788,6 +787,97 @@ export function createPortUnionWorldEngine(
     return g
   }
 
+  /**
+   * Sculpted Tesla FSD Ceramic Delivery Van / Box Truck (strictly oriented forward along -Z!).
+   * Replaces the reversed Cesium_Milk_Truck GLB so EVERY oncoming & same-lane vehicle faces forward!
+   */
+  function buildTeslaFsdDeliveryVan(): THREE.Group {
+    const g = new THREE.Group()
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x26303e, roughness: 0.72 })
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x161b24, roughness: 0.88 })
+    const rimMat = new THREE.MeshStandardMaterial({
+      color: 0xdbe2ec,
+      metalness: 0.55,
+      roughness: 0.28,
+    })
+
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 6.2), contactShadowMat)
+    shadow.rotation.x = -Math.PI / 2
+    shadow.position.y = 0.03
+    g.add(shadow)
+
+    // Rear ceramic cargo box (+Z = rear, -Z = front)
+    const cargo = new THREE.Mesh(new THREE.BoxGeometry(2.08, 2.02, 3.7), fsdTrafficBodyMat)
+    cargo.position.set(0, 1.56, 0.92)
+    cargo.castShadow = true
+    cargo.receiveShadow = true
+    g.add(cargo)
+
+    // Sloped forward cab at -Z
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.96, 1.56, 1.75), fsdTrafficBodyMat)
+    cab.position.set(0, 1.24, -1.78)
+    cab.castShadow = true
+    cab.receiveShadow = true
+    g.add(cab)
+
+    // Forward hood nose at -Z
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.74, 0.55), fsdTrafficBodyMat)
+    nose.position.set(0, 0.82, -2.74)
+    nose.castShadow = true
+    g.add(nose)
+
+    // Dark smoked front windshield facing -Z (unmistakably forward!)
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.72, 0.12), fsdTrafficGlassMat)
+    windshield.position.set(0, 1.56, -2.62)
+    windshield.rotation.x = 0.24
+    g.add(windshield)
+
+    const sideWin = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.62, 1.1), fsdTrafficGlassMat)
+    sideWin.position.set(0, 1.54, -1.85)
+    g.add(sideWin)
+
+    // Bright white headlights at -Z (FRONT) & glowing red taillights at +Z (REAR)
+    const hlMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb })
+    const tlMat = new THREE.MeshBasicMaterial({ color: 0xef4444 })
+    for (const sx of [-0.68, 0.68]) {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.08), hlMat)
+      hl.position.set(sx, 0.78, -3.03)
+      g.add(hl)
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, 0.08), tlMat)
+      tl.position.set(sx, 0.9, 2.79)
+      g.add(tl)
+    }
+    g.userData.brakeMat = tlMat
+
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.28, 0.08), trimMat)
+    grille.position.set(0, 0.62, -3.03)
+    g.add(grille)
+
+    const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.2, 0.14), trimMat)
+    rearBumper.position.set(0, 0.48, 2.8)
+    g.add(rearBumper)
+
+    const tireGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.26, 14)
+    tireGeo.rotateZ(Math.PI / 2)
+    const rimGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.28, 10)
+    rimGeo.rotateZ(Math.PI / 2)
+    for (const [wx, wz] of [
+      [-0.98, -1.85],
+      [0.98, -1.85],
+      [-0.98, 1.55],
+      [0.98, 1.55],
+    ]) {
+      const tire = new THREE.Mesh(tireGeo, tireMat)
+      tire.position.set(wx, 0.4, wz)
+      g.add(tire)
+      const rim = new THREE.Mesh(rimGeo, rimMat)
+      rim.position.set(wx, 0.4, wz)
+      g.add(rim)
+    }
+
+    return g
+  }
+
   playerRig = buildPlayerRig(activeVehicleId)
 
   // Priority 1 Immediate Load: Real Tesla Model S GLB!
@@ -799,16 +889,6 @@ export function createPortUnionWorldEngine(
     onAssetsLoaded?.()
   })
 
-  gltfLoader.load('/assets/models/truck_delivery.glb', (gltf) => {
-    const normalized = normalizeVehicleGLB(gltf.scene, 5.8, -Math.PI / 2, 2.2)
-    normalized.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        obj.material = fsdTrafficBodyMat
-      }
-    })
-    assets.truck = normalized
-  })
-
   function spawnTrafficMesh(actor: TrafficActor): THREE.Group {
     if (actor.kind === 'ttc-bus') {
       return buildTeslaFsdTTCBus(fsdBusBodyMat, fsdTrafficGlassMat, contactShadowMat)
@@ -816,14 +896,8 @@ export function createPortUnionWorldEngine(
     if (actor.kind === 'cyclist') {
       return buildTeslaFsdCyclist()
     }
-    if (actor.id.includes('oncoming-2') && assets.truck) {
-      const g = new THREE.Group()
-      const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 6.4), contactShadowMat)
-      shadow.rotation.x = -Math.PI / 2
-      shadow.position.y = 0.03
-      g.add(shadow)
-      g.add(assets.truck.clone(true))
-      return g
+    if (actor.id.includes('oncoming-2')) {
+      return buildTeslaFsdDeliveryVan()
     }
     return buildTeslaFsdTrafficCar(actor.kind)
   }
@@ -834,7 +908,6 @@ export function createPortUnionWorldEngine(
   let cameraInitialized = false
   let lastFrameDistM = -1
   let wheelSpinRad = 0
-  let lastTrafficAssetKey = ''
   let lastFov = 38
   let nextAllowedRenderMs = 0
   let lastRenderedCamStyle: DriveCameraStyle = 'chase'
@@ -861,7 +934,6 @@ export function createPortUnionWorldEngine(
     if (!forceRender && nowMs < nextAllowedRenderMs) {
       return
     }
-    const renderStartMs = performance.now()
     lastRenderedCamStyle = cameraStyle
     lastRenderedVehicle = activeVehicleId
 
@@ -893,8 +965,6 @@ export function createPortUnionWorldEngine(
     let maneuverYawOffset = 0
     if (frame.isDwelling && frame.activeCheckpoint.kind === 'three-point-turn') {
       maneuverYawOffset = Math.sin(Math.min(1, dwellAnimSec / 4.2) * Math.PI) * 0.88
-    } else if (frame.isDwelling && frame.activeCheckpoint.kind === 'parallel-park') {
-      maneuverYawOffset = Math.sin(Math.min(1, dwellAnimSec / 2.6) * Math.PI) * -0.24
     }
 
     if (playerRig) {
@@ -942,13 +1012,6 @@ export function createPortUnionWorldEngine(
     sunLight.target.updateMatrixWorld()
 
     // 2. Sync Surrounding Tesla FSD Ceramic Traffic Fleet
-    const assetKey = `${Boolean(assets.truck)}`
-    if (assetKey !== lastTrafficAssetKey) {
-      for (const m of trafficPool.values()) scene.remove(m)
-      trafficPool.clear()
-      lastTrafficAssetKey = assetKey
-    }
-
     const activeTrafficIds = new Set<string>()
     for (const actor of world.traffic) {
       activeTrafficIds.add(actor.id)
@@ -1021,7 +1084,7 @@ export function createPortUnionWorldEngine(
       cameraLook.copy(desiredLook)
       cameraInitialized = true
     } else {
-      const smooth = cameraStyle === 'driver' ? 0.36 : 0.16
+      const smooth = cameraStyle === 'driver' ? 0.36 : 0.24
       cameraPos.lerp(desiredPos, smooth)
       cameraLook.lerp(desiredLook, smooth)
     }
@@ -1030,11 +1093,8 @@ export function createPortUnionWorldEngine(
     camera.lookAt(cameraLook)
     renderer.render(scene, camera)
 
-    const elapsedRenderMs = performance.now() - renderStartMs
     if (isSoftwareWebGL) {
-      nextAllowedRenderMs = performance.now() + 180
-    } else if (elapsedRenderMs > 28) {
-      nextAllowedRenderMs = performance.now() + Math.min(200, elapsedRenderMs * 2.2)
+      nextAllowedRenderMs = performance.now() + 140
     } else {
       nextAllowedRenderMs = 0
     }
