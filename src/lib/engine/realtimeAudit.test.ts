@@ -283,7 +283,7 @@ describe('Real-Time 20 Hz Traffic & Collision Frame Auditor (Route A + Route B)'
                 `${cp.id}: crosswalk skewed ${cwSkewDeg.toFixed(1)}° from straight approach`,
               )
             }
-            if (carSkewDeg > 6.5) {
+            if (carSkewDeg > 3.5) {
               stopAlignmentErrors.push(
                 `${cp.id}: car stopped skewed ${carSkewDeg.toFixed(1)}° relative to crosswalk`,
               )
@@ -390,6 +390,26 @@ describe('Real-Time 20 Hz Traffic & Collision Frame Auditor (Route A + Route B)'
       }
 
       expect(reversingErrors).toEqual([])
+    })
+
+    it(`curves smoothly around EVERY intersection corner on ${route.id} with bounded yaw rate (<=6.2°/m) and ultra-low angular jerk (<=0.85°/m²)`, () => {
+      const idx = buildRouteIndex(route.coordinates)
+      let maxDBrg = 0
+      let maxAngularJerk = 0
+      let prevB = sampleRouteAtDistance(idx, 0).bearing
+      let prevDelta = 0
+
+      for (let d = 1; d <= idx.totalLengthM; d += 1) {
+        const b = sampleRouteAtDistance(idx, d).bearing
+        const delta = ((((b - prevB) % 360) + 540) % 360) - 180
+        maxDBrg = Math.max(maxDBrg, Math.abs(delta))
+        maxAngularJerk = Math.max(maxAngularJerk, Math.abs(delta - prevDelta))
+        prevB = b
+        prevDelta = delta
+      }
+
+      expect(maxDBrg).toBeLessThanOrEqual(6.2)
+      expect(maxAngularJerk).toBeLessThanOrEqual(0.85)
     })
   }
 })

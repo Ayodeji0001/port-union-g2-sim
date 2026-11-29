@@ -50,7 +50,7 @@
   const route = $derived(G2_ROUTES.find((r) => r.id === activeRouteId) ?? G2_ROUTES[0])
   const routeIndex = $derived(buildRouteIndex(route.coordinates))
   const rightLaneRouteCoords = $derived(
-    offsetPathIntoRightLane(route, routeIndex, 0, routeIndex.totalLengthM, 10),
+    offsetPathIntoRightLane(route, routeIndex, 0, routeIndex.totalLengthM, 3.5),
   )
 
   const savedProgress = runApp(
