@@ -1043,12 +1043,15 @@ export function createPortUnionWorldEngine(
       }
     }
 
-    // 3. Sync Working Overhead Traffic Lights
-    const firstLight = world.props.find((p) => p.kind === 'traffic-light')
+    // 3. Sync Working Overhead Traffic Lights (Per-Intersection Synchronized Phases!)
+    const skProp = world.props.find((p) => p.id === 'light-sheppard-kingston')
+    const krProp = world.props.find((p) => p.id === 'light-kingston-rylander')
     for (const tl of worldHandles.trafficLights) {
-      tl.redMat.color.setHex(firstLight?.lightState === 'red' ? 0xff2b2b : 0x3b0a0a)
-      tl.amberMat.color.setHex(firstLight?.lightState === 'amber' ? 0xfbbf24 : 0x3b1a03)
-      tl.greenMat.color.setHex(firstLight?.lightState === 'green' ? 0x22c55e : 0x052e16)
+      const matched = tl.id.includes('kingston-rylander') ? krProp : skProp
+      const state = matched?.lightState ?? 'green'
+      tl.redMat.color.setHex(state === 'red' ? 0xff2b2b : 0x3b0a0a)
+      tl.amberMat.color.setHex(state === 'amber' ? 0xfbbf24 : 0x3b1a03)
+      tl.greenMat.color.setHex(state === 'green' ? 0x22c55e : 0x052e16)
     }
 
     // 4. Authentic Pulled-Back Tesla v12 FSD Camera (Compact hero Tesla + full multi-lane traffic view!)

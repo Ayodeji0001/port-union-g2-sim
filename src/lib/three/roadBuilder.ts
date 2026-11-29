@@ -13,6 +13,7 @@ import {
   getPlazaDrivewayPoints,
   lngLatToWorldXZ,
   PLAZA_DRIVEWAY_WIDTH_M,
+  type RoadSignKind,
 } from './worldLayout'
 
 export { computeRoadSlopePitchRad, getElevationAtXZ, lngLatToWorldXZ }
@@ -90,8 +91,8 @@ function createFsdRoadMarkingsTexture(lanes: number): THREE.CanvasTexture {
   return tex
 }
 
-/** Crisp Tesla-style high-contrast Ontario STOP & MAXIMUM 40/60 signs */
-function createSignCanvasTexture(kind: 'stop' | 'max40' | 'max60'): THREE.CanvasTexture {
+/** Crisp Tesla-style high-contrast Ontario Regulatory & Warning Signs */
+function createSignCanvasTexture(kind: Exclude<RoadSignKind, 'stop-all-way'>): THREE.CanvasTexture {
   const size = 256
   const canvas = document.createElement('canvas')
   canvas.width = size
@@ -99,6 +100,21 @@ function createSignCanvasTexture(kind: 'stop' | 'max40' | 'max60'): THREE.Canvas
   const ctx = canvas.getContext('2d')
   if (ctx) {
     ctx.clearRect(0, 0, size, size)
+
+    const drawDiamond = (fill: string, stroke: string) => {
+      ctx.beginPath()
+      ctx.moveTo(size / 2, 10)
+      ctx.lineTo(size - 10, size / 2)
+      ctx.lineTo(size / 2, size - 10)
+      ctx.lineTo(10, size / 2)
+      ctx.closePath()
+      ctx.fillStyle = fill
+      ctx.fill()
+      ctx.lineWidth = 10
+      ctx.strokeStyle = stroke
+      ctx.stroke()
+    }
+
     if (kind === 'stop') {
       const drawOctagon = (inset: number) => {
         const s = size - inset * 2
@@ -131,7 +147,7 @@ function createSignCanvasTexture(kind: 'stop' | 'max40' | 'max60'): THREE.Canvas
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       ctx.fillText('STOP', size / 2, size / 2 + 4)
-    } else {
+    } else if (kind === 'max40' || kind === 'max60') {
       ctx.fillStyle = '#ffffff'
       ctx.fillRect(0, 0, size, size)
       ctx.strokeStyle = '#0f172a'
@@ -145,6 +161,114 @@ function createSignCanvasTexture(kind: 'stop' | 'max40' | 'max60'): THREE.Canvas
       ctx.fillText(kind === 'max40' ? '40' : '60', size / 2, 165)
       ctx.font = '700 28px Inter, system-ui, sans-serif'
       ctx.fillText('km/h', size / 2, 222)
+    } else if (kind === 'school-zone') {
+      // Authentic Ontario fluorescent yellow-green School Zone pentagon!
+      ctx.beginPath()
+      ctx.moveTo(size / 2, 14)
+      ctx.lineTo(size - 24, 96)
+      ctx.lineTo(size - 40, size - 16)
+      ctx.lineTo(40, size - 16)
+      ctx.lineTo(24, 96)
+      ctx.closePath()
+      ctx.fillStyle = '#bef264'
+      ctx.fill()
+      ctx.lineWidth = 12
+      ctx.strokeStyle = '#0f172a'
+      ctx.stroke()
+      ctx.fillStyle = '#0f172a'
+      ctx.font = '900 34px Inter, system-ui, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillText('SCHOOL', size / 2, 118)
+      ctx.font = '900 72px Inter, system-ui, sans-serif'
+      ctx.fillText('40', size / 2, 192)
+    } else if (kind === 'stop-ahead') {
+      drawDiamond('#facc15', '#0f172a')
+      // Mini red octagon + black up arrow
+      ctx.fillStyle = '#dc2626'
+      ctx.beginPath()
+      ctx.arc(size / 2, 152, 34, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#ffffff'
+      ctx.font = '900 20px Inter, system-ui, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('STOP', size / 2, 153)
+      ctx.fillStyle = '#0f172a'
+      ctx.beginPath()
+      ctx.moveTo(size / 2, 50)
+      ctx.lineTo(size / 2 + 28, 92)
+      ctx.lineTo(size / 2 + 10, 92)
+      ctx.lineTo(size / 2 + 10, 110)
+      ctx.lineTo(size / 2 - 10, 110)
+      ctx.lineTo(size / 2 - 10, 92)
+      ctx.lineTo(size / 2 - 28, 92)
+      ctx.closePath()
+      ctx.fill()
+    } else if (kind === 'hill-grade') {
+      drawDiamond('#facc15', '#0f172a')
+      // Uphill wedge + grade text
+      ctx.fillStyle = '#0f172a'
+      ctx.beginPath()
+      ctx.moveTo(64, 170)
+      ctx.lineTo(192, 118)
+      ctx.lineTo(192, 170)
+      ctx.closePath()
+      ctx.fill()
+      ctx.font = '900 32px Inter, system-ui, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillText('HILL', size / 2, 98)
+    } else if (kind === 'cyclist-share') {
+      drawDiamond('#facc15', '#0f172a')
+      // Bicycle wheels + "1m" Ontario passing law label
+      ctx.strokeStyle = '#0f172a'
+      ctx.lineWidth = 8
+      ctx.beginPath()
+      ctx.arc(92, 146, 20, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(164, 146, 20, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(92, 146)
+      ctx.lineTo(128, 114)
+      ctx.lineTo(164, 146)
+      ctx.moveTo(128, 114)
+      ctx.lineTo(128, 146)
+      ctx.stroke()
+      ctx.fillStyle = '#0f172a'
+      ctx.font = '900 34px Inter, system-ui, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillText('1m', size / 2, 90)
+    } else if (kind === 'signal-ahead') {
+      drawDiamond('#facc15', '#0f172a')
+      // Black vertical signal housing + Red/Amber/Green lenses
+      ctx.fillStyle = '#0f172a'
+      ctx.fillRect(102, 64, 52, 128)
+      const colors = ['#ef4444', '#facc15', '#22c55e']
+      colors.forEach((c, idx) => {
+        ctx.fillStyle = c
+        ctx.beginPath()
+        ctx.arc(size / 2, 88 + idx * 40, 14, 0, Math.PI * 2)
+        ctx.fill()
+      })
+    } else if (kind === 'ttc-bus-stop') {
+      // Authentic Toronto TTC Bus Stop Blade (Red header + White Route 86)
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(40, 12, size - 80, size - 24)
+      ctx.fillStyle = '#dc2626'
+      ctx.fillRect(40, 12, size - 80, 84)
+      ctx.strokeStyle = '#0f172a'
+      ctx.lineWidth = 8
+      ctx.strokeRect(40, 12, size - 80, size - 24)
+      ctx.fillStyle = '#ffffff'
+      ctx.font = '900 42px Inter, system-ui, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillText('TTC', size / 2, 68)
+      ctx.fillStyle = '#0f172a'
+      ctx.font = '900 78px Inter, system-ui, sans-serif'
+      ctx.fillText('86', size / 2, 174)
+      ctx.font = '800 22px Inter, system-ui, sans-serif'
+      ctx.fillText('BUS STOP', size / 2, 222)
     }
   }
   const tex = new THREE.CanvasTexture(canvas)
@@ -399,6 +523,7 @@ function createTeslaFsdPathTexture(): THREE.CanvasTexture {
 export interface BuiltWorldHandles {
   readonly root: THREE.Group
   readonly trafficLights: {
+    readonly id: string
     readonly redMat: THREE.MeshBasicMaterial
     readonly amberMat: THREE.MeshBasicMaterial
     readonly greenMat: THREE.MeshBasicMaterial
@@ -822,11 +947,17 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
     root.add(bulbsInst)
   }
 
-  // 8. High-Contrast Tesla FSD Road Signs (Octagonal STOP + "ALL WAY" & MAXIMUM 40/60)
+  // 8. High-Contrast Tesla FSD Ontario Road Signs (STOP, ALL WAY, MAX 40/60, School Zone, Warning Diamonds & TTC 86)
   const stopTex = createSignCanvasTexture('stop')
   const allWayTex = createAllWayPlaqueTexture()
   const max40Tex = createSignCanvasTexture('max40')
   const max60Tex = createSignCanvasTexture('max60')
+  const schoolZoneTex = createSignCanvasTexture('school-zone')
+  const stopAheadTex = createSignCanvasTexture('stop-ahead')
+  const hillGradeTex = createSignCanvasTexture('hill-grade')
+  const cyclistShareTex = createSignCanvasTexture('cyclist-share')
+  const signalAheadTex = createSignCanvasTexture('signal-ahead')
+  const ttcStopTex = createSignCanvasTexture('ttc-bus-stop')
 
   const signBackMat = new THREE.MeshStandardMaterial({
     color: 0x94a3b8,
@@ -848,6 +979,48 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
   })
   const max40FrontMat = new THREE.MeshStandardMaterial({ map: max40Tex, roughness: 0.35 })
   const max60FrontMat = new THREE.MeshStandardMaterial({ map: max60Tex, roughness: 0.35 })
+  const warningSignMats: Record<string, THREE.MeshStandardMaterial> = {
+    'school-zone': new THREE.MeshStandardMaterial({
+      map: schoolZoneTex,
+      alphaTest: 0.4,
+      roughness: 0.32,
+      emissive: new THREE.Color(0x4d7c0f),
+      emissiveIntensity: 0.16,
+    }),
+    'stop-ahead': new THREE.MeshStandardMaterial({
+      map: stopAheadTex,
+      alphaTest: 0.4,
+      roughness: 0.35,
+      emissive: new THREE.Color(0x854d0e),
+      emissiveIntensity: 0.14,
+    }),
+    'hill-grade': new THREE.MeshStandardMaterial({
+      map: hillGradeTex,
+      alphaTest: 0.4,
+      roughness: 0.35,
+      emissive: new THREE.Color(0x854d0e),
+      emissiveIntensity: 0.14,
+    }),
+    'cyclist-share': new THREE.MeshStandardMaterial({
+      map: cyclistShareTex,
+      alphaTest: 0.4,
+      roughness: 0.35,
+      emissive: new THREE.Color(0x854d0e),
+      emissiveIntensity: 0.14,
+    }),
+    'signal-ahead': new THREE.MeshStandardMaterial({
+      map: signalAheadTex,
+      alphaTest: 0.4,
+      roughness: 0.35,
+      emissive: new THREE.Color(0x854d0e),
+      emissiveIntensity: 0.14,
+    }),
+    'ttc-bus-stop': new THREE.MeshStandardMaterial({
+      map: ttcStopTex,
+      alphaTest: 0.4,
+      roughness: 0.35,
+    }),
+  }
 
   for (const s of furniture.signs) {
     const sy = getElevationAtXZ(s.x, s.z)
@@ -882,7 +1055,7 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
         plaque.position.set(0, 2.06, 0.02)
         sg.add(plaque)
       }
-    } else {
+    } else if (s.kind === 'max40' || s.kind === 'max60') {
       const faceMat = s.kind === 'max40' ? max40FrontMat : max60FrontMat
       const board = new THREE.Mesh(new THREE.BoxGeometry(0.84, 1.04, 0.04), [
         signBackMat,
@@ -894,6 +1067,19 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
       ])
       board.position.y = 2.68
       sg.add(board)
+    } else {
+      const warnMat = warningSignMats[s.kind]
+      if (warnMat) {
+        const w = s.kind === 'ttc-bus-stop' ? 0.72 : 1.02
+        const h = s.kind === 'ttc-bus-stop' ? 1.08 : 1.02
+        const front = new THREE.Mesh(new THREE.PlaneGeometry(w, h), warnMat)
+        front.position.set(0, 2.68, 0.03)
+        sg.add(front)
+        const back = new THREE.Mesh(new THREE.PlaneGeometry(w, h), signBackMat)
+        back.rotation.y = Math.PI
+        back.position.set(0, 2.68, 0.01)
+        sg.add(back)
+      }
     }
     root.add(sg)
   }
@@ -940,7 +1126,7 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
       lg.add(g)
     }
 
-    trafficLights.push({ redMat, amberMat, greenMat })
+    trafficLights.push({ id: sp.id, redMat, amberMat, greenMat })
     root.add(lg)
   }
 

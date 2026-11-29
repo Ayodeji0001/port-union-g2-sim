@@ -33,11 +33,13 @@ test.describe('Port Union G2 Simulator — Tesla v12 Split-Screen & 3-View Cockp
     await page.getByTestId('lighting-toggle-btn').click()
     await page.getByTestId('lighting-toggle-btn').click()
 
-    // Jump straight to Sheppard Ave E and verify synchronized banner, lane guidance & 0 km/h paused telemetry
+    // Jump straight to Sheppard Ave E and verify synchronized banner, lane guidance, live Scenario Coach & 0 km/h telemetry
     await page.getByTestId('drawer-toggle-btn').click()
     await page.getByTestId('checkpoint-item-r1-sheppard-lane').click()
     await expect(page.getByTestId('nav-banner')).toContainText('Sheppard')
     await expect(page.getByTestId('road-markings-pip')).toContainText('Return Right')
+    await expect(page.getByTestId('scenario-coach-card')).toBeVisible()
+    await expect(page.getByTestId('scenario-sign-badge')).toBeVisible()
     await expect(page.getByTestId('speed-limit-sign')).toContainText('60')
     await expect(page.getByTestId('live-speed')).toHaveText('0')
 

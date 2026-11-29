@@ -1,11 +1,25 @@
 <script lang="ts">
-  import { Bus, Car, Eye, Sparkles } from 'lucide-svelte'
-  import type { ManeuverGuideId, MapTheme } from '$lib/domain/schema'
+  import {
+    AlertTriangle,
+    Bike,
+    Bus,
+    Car,
+    Eye,
+    Gauge,
+    Mountain,
+    OctagonAlert,
+    ParkingCircle,
+    Sparkles,
+    TrafficCone,
+  } from 'lucide-svelte'
+  import type { G2Route, ManeuverGuideId, MapTheme } from '$lib/domain/schema'
+  import { evaluateScenarioCue, type ScenarioCue } from '$lib/engine/scenarioCoach'
   import { selectBannerCheckpoint, type SimFrame } from '$lib/engine/simulation'
   import type { WorldSnapshot } from '$lib/engine/traffic'
   import type { DriveCameraStyle } from '$lib/three/worldEngine'
 
   interface Props {
+    route: G2Route
     frame: SimFrame
     world: WorldSnapshot
     mapTheme: MapTheme
@@ -14,21 +28,22 @@
     onOpenManeuver: (id: ManeuverGuideId) => void
   }
 
-  let { frame, world, mapTheme, cameraStyle, onToggleCameraStyle, onOpenManeuver }: Props = $props()
+  let { route, frame, world, mapTheme, cameraStyle, onToggleCameraStyle, onOpenManeuver }: Props =
+    $props()
 
   const isDark = $derived(mapTheme === 'night')
   const leftOn = $derived(frame.signal === 'left' || frame.signal === 'hazard')
   const rightOn = $derived(frame.signal === 'right' || frame.signal === 'hazard')
   const activeCp = $derived(frame.activeCheckpoint)
   const bannerCp = $derived(selectBannerCheckpoint(frame))
+  const scenario: ScenarioCue | null = $derived(evaluateScenarioCue(route, frame, world))
 
-  const whisperText = $derived(
-    world.nearbyAlert
-      ? world.nearbyAlert
-      : frame.isDwelling || bannerCp.maneuverGuideId || frame.signal !== 'none'
-        ? bannerCp.examinerChecks[0]
-        : null,
-  )
+  function badgeClass(cue: ScenarioCue): string {
+    if (cue.tone === 'danger') return 'bg-red-600 text-white'
+    if (cue.tone === 'warning') return 'bg-amber-400 text-slate-950'
+    if (cue.tone === 'success') return 'bg-emerald-600 text-white'
+    return 'bg-blue-600 text-white'
+  }
 </script>
 
 <!-- Integrated Tesla v12 Driving Visualization Telemetry Header (Top of FSD Pane) -->
@@ -166,28 +181,64 @@
     </div>
   </div>
 
-  <!-- Clean Single-Line Examiner / Traffic Alert Pill -->
-  {#if whisperText}
+  <!-- Live Ontario Sign, Signal & Hazard "What To Do" Scenario Coach Card -->
+  {#if scenario}
     <div
-      class={`pointer-events-auto self-start max-w-full px-3 py-1.5 rounded-full flex items-center gap-2 text-[11px] font-semibold backdrop-blur-md border ${
-        world.nearbyAlert
-          ? 'bg-red-600/92 text-white border-red-400/40 shadow-md'
-          : isDark
-            ? 'bg-slate-900/75 text-slate-100 border-white/12'
-            : 'bg-white/85 text-slate-800 border-slate-900/10 shadow-xs'
+      data-testid="scenario-coach-card"
+      class={`pointer-events-auto self-start max-w-[min(100%,410px)] px-2.5 py-1.5 rounded-2xl flex items-center gap-2 backdrop-blur-md border transition-colors ${
+        scenario.tone === 'danger'
+          ? isDark
+            ? 'bg-red-950/88 text-red-50 border-red-400/35 shadow-md'
+            : 'bg-white/94 text-slate-900 border-red-500/35 shadow-sm'
+          : scenario.tone === 'warning'
+            ? isDark
+              ? 'bg-amber-950/82 text-amber-50 border-amber-400/35 shadow-md'
+              : 'bg-white/94 text-slate-900 border-amber-500/40 shadow-sm'
+            : isDark
+              ? 'bg-slate-900/82 text-slate-100 border-white/14 shadow-md'
+              : 'bg-white/92 text-slate-900 border-slate-900/12 shadow-sm'
       }`}
     >
-      {#if world.nearbyAlert}
-        <Bus class="w-3.5 h-3.5 shrink-0" />
-      {:else}
-        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
-      {/if}
-      <span class="truncate">{whisperText}</span>
-      {#if bannerCp.maneuverGuideId && !world.nearbyAlert}
+      <span
+        data-testid="scenario-sign-badge"
+        class={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-[9.5px] font-black tracking-wide shrink-0 ${badgeClass(scenario)}`}
+      >
+        {#if scenario.icon === 'bus'}
+          <Bus class="w-3 h-3 shrink-0" />
+        {:else if scenario.icon === 'cyclist'}
+          <Bike class="w-3 h-3 shrink-0" />
+        {:else if scenario.icon === 'stop' || scenario.icon === 'all-way'}
+          <OctagonAlert class="w-3 h-3 shrink-0" />
+        {:else if scenario.icon === 'hill'}
+          <Mountain class="w-3 h-3 shrink-0" />
+        {:else if scenario.icon === 'speed-drop'}
+          <Gauge class="w-3 h-3 shrink-0" />
+        {:else if scenario.icon === 'park'}
+          <ParkingCircle class="w-3 h-3 shrink-0" />
+        {:else if scenario.icon === 'signal'}
+          <TrafficCone class="w-3 h-3 shrink-0" />
+        {:else}
+          <AlertTriangle class="w-3 h-3 shrink-0" />
+        {/if}
+        <span>{scenario.signLabel}</span>
+      </span>
+
+      <div class="min-w-0 flex-1 leading-tight">
+        <div class="text-[11px] font-bold truncate">{scenario.headline}</div>
+        <div
+          class={`text-[10px] truncate mt-0.5 ${
+            isDark ? 'text-slate-300/90' : 'text-slate-600'
+          }`}
+        >
+          {scenario.action}
+        </div>
+      </div>
+
+      {#if bannerCp.maneuverGuideId && scenario.tone !== 'danger'}
         <button
           type="button"
           onclick={() => bannerCp.maneuverGuideId && onOpenManeuver(bannerCp.maneuverGuideId)}
-          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold shrink-0 cursor-pointer"
+          class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold shrink-0 cursor-pointer"
         >
           <Sparkles class="w-2.5 h-2.5" />
           Guide

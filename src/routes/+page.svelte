@@ -350,8 +350,9 @@
           {playerVehicle}
         />
 
-        <!-- Integrated Tesla Driving Cluster (P R N D · Speed · Limit · FSD Steering · Whisper) -->
+        <!-- Integrated Tesla Driving Cluster (P R N D · Speed · Limit · FSD Steering · Live G2 Scenario Coach) -->
         <TeslaTelemetryOverlay
+          {route}
           {frame}
           {world}
           {mapTheme}
