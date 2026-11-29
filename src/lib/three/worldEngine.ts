@@ -36,6 +36,11 @@ interface PlayerCarRig {
   signalPointR: THREE.PointLight
   flushSignalLeft: THREE.Mesh | null
   flushSignalRight: THREE.Mesh | null
+  flushFrontSignalLeft: THREE.Mesh | null
+  flushFrontSignalRight: THREE.Mesh | null
+  reverseLightLeft: THREE.Mesh
+  reverseLightRight: THREE.Mesh
+  reverseLightPoint: THREE.PointLight
   headlightLeft: THREE.SpotLight
   headlightRight: THREE.SpotLight
 }
@@ -582,22 +587,51 @@ export function createPortUnionWorldEngine(
     signalPointR.position.set(0.78, 0.72, 2.15)
     root.add(signalPointR)
 
-    // Sleek recessed OEM amber LED tucked cleanly inside the Tesla taillight cluster (ZERO fender overhang!)
+    // Sleek recessed OEM amber LEDs tucked cleanly inside Tesla rear & front light clusters (ZERO overhang!)
     let flushSignalLeft: THREE.Mesh | null = null
     let flushSignalRight: THREE.Mesh | null = null
+    let flushFrontSignalLeft: THREE.Mesh | null = null
+    let flushFrontSignalRight: THREE.Mesh | null = null
     if (vehicleId === 'tesla') {
-      const barGeo = new THREE.BoxGeometry(0.11, 0.032, 0.018)
+      const barGeo = new THREE.BoxGeometry(0.12, 0.036, 0.02)
       const barMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
       flushSignalLeft = new THREE.Mesh(barGeo, barMat)
-      flushSignalLeft.position.set(-0.54, 0.75, 2.02)
+      flushSignalLeft.position.set(-0.56, 0.75, 2.02)
       flushSignalLeft.visible = false
       root.add(flushSignalLeft)
 
       flushSignalRight = new THREE.Mesh(barGeo, barMat)
-      flushSignalRight.position.set(0.54, 0.75, 2.02)
+      flushSignalRight.position.set(0.56, 0.75, 2.02)
       flushSignalRight.visible = false
       root.add(flushSignalRight)
+
+      flushFrontSignalLeft = new THREE.Mesh(barGeo, barMat)
+      flushFrontSignalLeft.position.set(-0.66, 0.66, -1.96)
+      flushFrontSignalLeft.visible = false
+      root.add(flushFrontSignalLeft)
+
+      flushFrontSignalRight = new THREE.Mesh(barGeo, barMat)
+      flushFrontSignalRight.position.set(0.66, 0.66, -1.96)
+      flushFrontSignalRight.visible = false
+      root.add(flushFrontSignalRight)
     }
+
+    // Crisp white OEM reverse lights (illuminate whenever Gear === 'R' during Parallel Park & 3-Point Turn!)
+    const revGeo = new THREE.BoxGeometry(0.11, 0.036, 0.02)
+    const revMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+    const reverseLightLeft = new THREE.Mesh(revGeo, revMat)
+    reverseLightLeft.position.set(-0.42, 0.75, 2.03)
+    reverseLightLeft.visible = false
+    root.add(reverseLightLeft)
+
+    const reverseLightRight = new THREE.Mesh(revGeo, revMat)
+    reverseLightRight.position.set(0.42, 0.75, 2.03)
+    reverseLightRight.visible = false
+    root.add(reverseLightRight)
+
+    const reverseLightPoint = new THREE.PointLight(0xf8fafc, 0, 5.0)
+    reverseLightPoint.position.set(0, 0.75, 2.35)
+    root.add(reverseLightPoint)
 
     const headlightLeft = new THREE.SpotLight(0xfffbeb, 0, 46, Math.PI / 5, 0.55, 1.4)
     headlightLeft.position.set(-0.64, 0.7, -2.0)
@@ -624,6 +658,11 @@ export function createPortUnionWorldEngine(
       signalPointR,
       flushSignalLeft,
       flushSignalRight,
+      flushFrontSignalLeft,
+      flushFrontSignalRight,
+      reverseLightLeft,
+      reverseLightRight,
+      reverseLightPoint,
       headlightLeft,
       headlightRight,
     }
@@ -913,7 +952,6 @@ export function createPortUnionWorldEngine(
   let nextAllowedRenderMs = 0
   let lastRenderedCamStyle: DriveCameraStyle = 'chase'
   let lastRenderedVehicle: PlayerVehicleId = activeVehicleId
-  let dwellAnimSec = 0
   let smoothedPitchRad = 0
   let suspensionState = INITIAL_SUSPENSION_STATE
 
@@ -944,7 +982,11 @@ export function createPortUnionWorldEngine(
     // 1. Update Hero Tesla Position, Elevation, Heading, Slope Pitch, Steering & Lights
     const [px, pz] = lngLatToWorldXZ(frame.position)
     const py = getElevationAtXZ(px, pz)
-    worldHandles.updateAheadGuidance(frame.distanceM, px, pz)
+    worldHandles.updateAheadGuidance(
+      frame.distanceM,
+      frame.activeManeuver ? undefined : px,
+      frame.activeManeuver ? undefined : pz,
+    )
     if (!cameraInitialized || jumpedDistance) {
       smoothedBearing = frame.bearing
       cameraInitialized = false
@@ -973,19 +1015,9 @@ export function createPortUnionWorldEngine(
       shouldResetSuspension,
     )
 
-    if (frame.isDwelling) {
-      dwellAnimSec += deltaSec
-    } else {
-      dwellAnimSec = 0
-    }
-    let maneuverYawOffset = 0
-    if (frame.isDwelling && frame.activeCheckpoint.kind === 'three-point-turn') {
-      maneuverYawOffset = Math.sin(Math.min(1, dwellAnimSec / 4.2) * Math.PI) * 0.88
-    }
-
     if (playerRig) {
       playerRig.root.position.set(px, py + suspensionState.heaveM, pz)
-      playerRig.root.rotation.y = yawRad + maneuverYawOffset
+      playerRig.root.rotation.y = yawRad
       playerRig.root.rotation.x = smoothedPitchRad + suspensionState.pitchOffsetRad
       playerRig.root.rotation.z = suspensionState.rollRad
 
@@ -995,7 +1027,8 @@ export function createPortUnionWorldEngine(
       }
 
       if (frame.speedKmh > 0.5) {
-        wheelSpinRad -= (frame.speedKmh / 3.6) * deltaSec * 2.8
+        const dirSign = frame.gear === 'R' ? -1 : 1
+        wheelSpinRad -= dirSign * (frame.speedKmh / 3.6) * deltaSec * 2.8
         for (const w of playerRig.wheelNodes) {
           w.rotation.x = wheelSpinRad
         }
@@ -1008,13 +1041,20 @@ export function createPortUnionWorldEngine(
       playerRig.brakeLightPointL.intensity = braking ? 2.6 : 0
       playerRig.brakeLightPointR.intensity = braking ? 2.6 : 0
 
+      const isReversing = frame.gear === 'R'
+      playerRig.reverseLightLeft.visible = isReversing
+      playerRig.reverseLightRight.visible = isReversing
+      playerRig.reverseLightPoint.intensity = isReversing ? 3.2 : 0
+
       const blinkOn = Math.floor(performance.now() / 340) % 2 === 0
       const leftSig = blinkOn && (frame.signal === 'left' || frame.signal === 'hazard')
       const rightSig = blinkOn && (frame.signal === 'right' || frame.signal === 'hazard')
       if (playerRig.flushSignalLeft) playerRig.flushSignalLeft.visible = leftSig
       if (playerRig.flushSignalRight) playerRig.flushSignalRight.visible = rightSig
-      playerRig.signalPointL.intensity = leftSig ? 2.2 : 0
-      playerRig.signalPointR.intensity = rightSig ? 2.2 : 0
+      if (playerRig.flushFrontSignalLeft) playerRig.flushFrontSignalLeft.visible = leftSig
+      if (playerRig.flushFrontSignalRight) playerRig.flushFrontSignalRight.visible = rightSig
+      playerRig.signalPointL.intensity = leftSig ? 2.4 : 0
+      playerRig.signalPointR.intensity = rightSig ? 2.4 : 0
       for (const sm of playerRig.signalMats) {
         sm.emissiveIntensity = leftSig || rightSig ? 5.0 : 0
       }
@@ -1084,6 +1124,19 @@ export function createPortUnionWorldEngine(
       desiredPos.set(px - rightX * 0.34 + fwdX * 0.45, py + 1.38, pz - rightZ * 0.34 + fwdZ * 0.45)
       desiredLook.set(px + fwdX * 36, py + 1.0, pz + fwdZ * 36)
       targetFov = isNarrow ? 60 : 52
+    } else if (frame.activeManeuver) {
+      // Steady, elevated street-aligned examiner camera during Parallel Park & 3-Point Turn!
+      // Prevents dizzy 180° camera whipping and shows BOTH curbs, target car, wheels & blinkers clearly!
+      const [rcx, rcz] = lngLatToWorldXZ(frame.roadCenterPosition)
+      const streetBrg = (((frame.bearing - frame.activeManeuver.yawOffsetDeg) % 360) + 360) % 360
+      const streetYawRad = -(streetBrg * Math.PI) / 180
+      const sfwdX = -Math.sin(streetYawRad)
+      const sfwdZ = -Math.cos(streetYawRad)
+      const dist = isNarrow ? 17.5 : 15.8
+      const height = isNarrow ? 10.6 : 9.4
+      desiredPos.set(rcx - sfwdX * dist, py + height, rcz - sfwdZ * dist)
+      desiredLook.set(rcx + sfwdX * 1.8, py + 0.3, rcz + sfwdZ * 1.8)
+      targetFov = isNarrow ? 44 : 40
     } else {
       // Exact Tesla FSD proportions: hero Tesla is crisp & compact (~18% width) showing all lanes + cars around you!
       const dist = isNarrow ? 14.4 : 13.5

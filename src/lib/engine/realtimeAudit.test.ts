@@ -224,7 +224,12 @@ describe('Real-Time 20 Hz Traffic & Collision Frame Auditor (Route A + Route B)'
           const rad = (frame.bearing * Math.PI) / 180
           const fwdDot = (px - prevPos[0]) * Math.sin(rad) + (pz - prevPos[1]) * -Math.cos(rad)
 
-          if (moveM > 1.35 || dLat > 0.22 || fwdDot < -0.05) {
+          const allowReverse = frame.activeManeuver !== null && frame.gear === 'R'
+          const maxFrameMoveM = frame.activeManeuver !== null ? 0.65 : 1.35
+          const latJump = !frame.activeManeuver && dLat > 0.22
+          const badReverse = !allowReverse && fwdDot < -0.05
+
+          if (moveM > maxFrameMoveM || latJump || badReverse) {
             if (playerJumps.length < 10) {
               playerJumps.push(
                 `t=${elapsed.toFixed(2)}s d=${frame.distanceM.toFixed(1)}m cp=${frame.activeCheckpoint.id} dwell=${frame.isDwelling} move=${moveM.toFixed(2)}m dLat=${dLat.toFixed(2)}m fwd=${fwdDot.toFixed(2)}m`,
