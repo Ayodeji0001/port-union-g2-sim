@@ -395,50 +395,54 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
     turnArrow?: 'left' | 'right',
     laneOffsetM = 2.15,
   ) => {
-    // Sample strictly on the approach straightaway right at the stop bar (stopDistM + 2.5m)
-    const barSample = sampleRouteAtDistance(idx, stopDistM + 2.5)
-    const [cx, cz] = lngLatToWorldXZ(barSample.position)
+    // Sample strictly on the DEAD-STRAIGHT approach (stopDistM - 6m) so the crosswalk, white STOP bar,
+    // and STOP sign are 100% perpendicular to the street (never crooked inside the intersection curve!).
+    // Project +5.75m straight ahead from stopDistM for the crosswalk center: since roadBuilder.ts paints
+    // the 0.56m white STOP bar 2.5m BEHIND the crosswalk center, the stop bar sits at stopDistM + 3.25m,
+    // placing its rear edge ~0.85m cleanly AHEAD of the 4.25m Tesla's front bumper (+2.125m)!
+    const stopSample = sampleRouteAtDistance(idx, stopDistM)
+    const straightApproach = sampleRouteAtDistance(idx, Math.max(0, stopDistM - 6))
+    const straightBrg = straightApproach.bearing
+    const forwardAxisBrg = (straightBrg + 270) % 360
+    const cwCoord = offsetCoordLateral(stopSample.position, forwardAxisBrg, 5.75)
+    const barCoord = offsetCoordLateral(stopSample.position, forwardAxisBrg, 3.25)
+    const [cx, cz] = lngLatToWorldXZ(cwCoord)
     crosswalks.push({
       id: `cw-${id}`,
       x: cx,
       z: cz,
-      coord: barSample.position,
-      bearingDeg: barSample.bearing,
+      coord: cwCoord,
+      bearingDeg: straightBrg,
       roadWidth,
     })
 
-    // Place STOP sign or far-side traffic signal strictly OUTSIDE BOTH roads on the right curb verge!
+    // Place STOP sign right beside the white stop bar (or far-side traffic signal) strictly OUTSIDE the curb!
     if (signKind === 'signal') {
-      // Far-right sidewalk corner STRAIGHT AHEAD across the intersection (clear of both incoming & right-turn exit roads!)
-      const aheadCoord = offsetCoordLateral(barSample.position, (barSample.bearing + 270) % 360, 22)
-      const sigCoord = offsetCoordLateral(aheadCoord, barSample.bearing, roadWidth / 2 + 2.2)
+      const aheadCoord = offsetCoordLateral(cwCoord, forwardAxisBrg, 26)
+      const sigCoord = offsetCoordLateral(aheadCoord, straightBrg, roadWidth / 2 + 2.2)
       const [sx, sz] = lngLatToWorldXZ(sigCoord)
       signals.push({
         id: `sig-${id}`,
         x: sx,
         z: sz,
         coord: sigCoord,
-        approachBearingDeg: barSample.bearing,
+        approachBearingDeg: straightBrg,
         roadWidth,
       })
     } else {
-      const signCoord = offsetCoordLateral(
-        barSample.position,
-        barSample.bearing,
-        roadWidth / 2 + 1.35,
-      )
+      const signCoord = offsetCoordLateral(barCoord, straightBrg, roadWidth / 2 + 1.35)
       const [sx, sz] = lngLatToWorldXZ(signCoord)
       signs.push({
         id: `sign-${id}`,
         x: sx,
         z: sz,
         coord: signCoord,
-        approachBearingDeg: barSample.bearing,
+        approachBearingDeg: straightBrg,
         kind: signKind,
       })
     }
 
-    // Painted turn arrow directly centered in the approaching player's driving lane 15m before stop bar!
+    // Painted turn arrow directly centered in the approaching player's driving lane 12m before stop bar!
     if (turnArrow && stopDistM > 20) {
       const arrowSample = sampleRouteAtDistance(idx, stopDistM - 12)
       const arrowCoord = offsetCoordLateral(arrowSample.position, arrowSample.bearing, laneOffsetM)
@@ -452,8 +456,8 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
       })
     }
 
-    // Clean asphalt intersection pad centered at corner vertex (stopDistM + 13m) so lines don't criss-cross
-    const cornerSample = sampleRouteAtDistance(idx, Math.min(idx.totalLengthM - 1, stopDistM + 13))
+    // Clean asphalt intersection pad centered at corner vertex (stopDistM + 16m) so lines don't criss-cross
+    const cornerSample = sampleRouteAtDistance(idx, Math.min(idx.totalLengthM - 1, stopDistM + 16))
     const [ix, iz] = lngLatToWorldXZ(cornerSample.position)
     intersectionPads.push({
       id: `pad-${id}`,
@@ -464,40 +468,38 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
   }
 
   // 1. All Route A stop bars, crosswalks, signs & signals (aligned strictly to stop checkpoints!)
-  addStopApproach('plaza-exit', idxA, 74, 10.4, 'stop', 'left', 1.35)
-  addStopApproach('rylander-tideswell', idxA, 247, 8.6, 'stop-all-way', 'right', 2.15)
-  addStopApproach('durness-durnford', idxA, 934, 8.6, 'stop', 'left', 2.15)
-  addStopApproach('durnford-sheppard', idxA, 1010, 8.6, 'stop', 'right', 2.15)
-  addStopApproach('sheppard-kingston', idxA, 1416, 14.4, 'signal', 'right', 5.35)
+  addStopApproach('plaza-exit', idxA, 70, 10.4, 'stop', 'left', 1.35)
+  addStopApproach('rylander-tideswell', idxA, 244, 8.6, 'stop-all-way', 'right', 2.15)
+  addStopApproach('durness-durnford', idxA, 931, 8.6, 'stop', 'left', 2.15)
+  addStopApproach('durnford-sheppard', idxA, 1007, 8.6, 'stop', 'right', 2.15)
+  addStopApproach('sheppard-kingston', idxA, 1413, 14.4, 'signal', 'right', 5.35)
 
-  // Kingston -> Rylander right-turn traffic signal (far-right outside 14.4m Kingston curb!)
-  const kingRylApproach = sampleRouteAtDistance(idxA, 1714)
-  const [krCwX, krCwZ] = lngLatToWorldXZ(kingRylApproach.position)
+  // Kingston -> Rylander right-turn traffic signal (aligned strictly to straight Kingston Rd approach!)
+  const kingRylBase = sampleRouteAtDistance(idxA, 1706)
+  const kingRylBrg = sampleRouteAtDistance(idxA, 1696).bearing
+  const kingRylCwCoord = offsetCoordLateral(kingRylBase.position, (kingRylBrg + 270) % 360, 5.75)
+  const [krCwX, krCwZ] = lngLatToWorldXZ(kingRylCwCoord)
   crosswalks.push({
     id: 'cw-kingston-rylander',
     x: krCwX,
     z: krCwZ,
-    coord: kingRylApproach.position,
-    bearingDeg: kingRylApproach.bearing,
+    coord: kingRylCwCoord,
+    bearingDeg: kingRylBrg,
     roadWidth: 14.4,
   })
   // Far-right corner STRAIGHT AHEAD across Rylander Blvd (clear of both Kingston Rd and Rylander Blvd!)
-  const krAhead = offsetCoordLateral(
-    kingRylApproach.position,
-    (kingRylApproach.bearing + 270) % 360,
-    26,
-  )
-  const krSigCoord = offsetCoordLateral(krAhead, kingRylApproach.bearing, 14.4 / 2 + 2.2)
+  const krAhead = offsetCoordLateral(kingRylCwCoord, (kingRylBrg + 270) % 360, 29)
+  const krSigCoord = offsetCoordLateral(krAhead, kingRylBrg, 14.4 / 2 + 2.4)
   const [krSx, krSz] = lngLatToWorldXZ(krSigCoord)
   signals.push({
     id: 'sig-kingston-rylander',
     x: krSx,
     z: krSz,
     coord: krSigCoord,
-    approachBearingDeg: kingRylApproach.bearing,
+    approachBearingDeg: kingRylBrg,
     roadWidth: 14.4,
   })
-  const krArrowSample = sampleRouteAtDistance(idxA, 1698)
+  const krArrowSample = sampleRouteAtDistance(idxA, 1692)
   const [krAx, krAz] = lngLatToWorldXZ(
     offsetCoordLateral(krArrowSample.position, krArrowSample.bearing, 5.35),
   )
@@ -508,7 +510,7 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
     bearingDeg: krArrowSample.bearing,
     kind: 'right',
   })
-  const krCorner = lngLatToWorldXZ(sampleRouteAtDistance(idxA, 1732).position)
+  const krCorner = lngLatToWorldXZ(sampleRouteAtDistance(idxA, 1726).position)
   intersectionPads.push({
     id: 'pad-kingston-rylander',
     x: krCorner[0],
@@ -526,7 +528,7 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
   })
 
   // 2. Route B unique stop: Vandorf St x Sheppard Ave E!
-  addStopApproach('vandorf-sheppard', idxB, 964, 8.6, 'stop', 'right', 2.15)
+  addStopApproach('vandorf-sheppard', idxB, 961, 8.6, 'stop', 'right', 2.15)
 
   // 3. Regulatory MAXIMUM 40 / MAXIMUM 60 speed limit signs strictly on the RIGHT curb verge!
   const addSpeedSign = (
@@ -547,7 +549,7 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
   addSpeedSign('max40-durness-east', idxA, 595, 8.6, 'max40')
   addSpeedSign('max60-sheppard-east', idxA, 1110, 14.4, 'max60')
   addSpeedSign('max60-kingston-sw', idxA, 1545, 14.4, 'max60')
-  addSpeedSign('max40-rylander-return', idxA, 1840, 8.6, 'max40')
+  addSpeedSign('max40-rylander-return', idxA, 1915, 8.6, 'max40')
 
   // Straight lane arrow mid-Sheppard Ave E right curb lane
   const shepStraight = sampleRouteAtDistance(idxA, 1185)

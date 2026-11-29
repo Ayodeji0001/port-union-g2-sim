@@ -106,30 +106,25 @@ export function computePlayerKinematics(
       break
     }
     case 'parallel-park': {
-      if (isDwelling) {
-        // Pull neatly within 30cm of the 4.3m curb without climbing the concrete sidewalk (car half-width 0.90m)
-        lateralOffsetM = 2.78
+      // Continuous C0 trajectory from curb park (2.78m at d=0) -> smooth pull-out around parked car (+14m) -> 2.15m!
+      // Independent of isDwelling boolean so starting/ending dwell causes ZERO lateral snap!
+      const pullOut = smoothstep(0, 12.5, distSinceCheckpoint)
+      const returnRight = smoothstep(20, 31, distSinceCheckpoint)
+      if (distSinceCheckpoint <= 20) {
+        lateralOffsetM = 2.78 - pullOut * 1.88 // 2.78m -> 0.90m cleanly clearing parked target (<0.90m/4m slope)
       } else {
-        // Smooth flat-topped bypass around the curb-parked target vehicle (+12.5m ahead at 3.42m)
-        // Guarantees >= 0.45m lateral air gap AND < 0.85m/4m smoothness!
-        const easeIn = smoothstep(0, 9, distSinceCheckpoint)
-        const easeOut = 1 - smoothstep(18, 27, distSinceCheckpoint)
-        const bypass = distSinceCheckpoint > 0 && distSinceCheckpoint < 27 ? easeIn * easeOut : 0
-        lateralOffsetM = 2.15 - bypass * 1.25
+        lateralOffsetM = 0.9 + returnRight * 1.25 // 0.90m -> 2.15m back into right lane
       }
       break
     }
     case 'uphill-park': {
-      if (isDwelling) {
-        lateralOffsetM = 2.78
-      } else {
-        // Smooth flat-topped bypass around the curb-parked neighbor vehicle (+26m ahead at 3.42m)
-        // Guarantees wide clearance on both straight Durness Ave (Route A) and curving Vandorf St (Route B)!
-        const easeIn = smoothstep(8, 20, distSinceCheckpoint)
-        const easeOut = 1 - smoothstep(34, 46, distSinceCheckpoint)
-        const bypass = distSinceCheckpoint > 8 && distSinceCheckpoint < 46 ? easeIn * easeOut : 0
-        lateralOffsetM = 2.15 - bypass * 1.65
-      }
+      // Continuous C0 trajectory from curb park (2.78m at d=0) -> 2.15m -> smooth bypass around neighbor (+26m) -> 2.15m!
+      const leaveCurb = smoothstep(0, 9, distSinceCheckpoint)
+      const baseAfterCurb = 2.78 - leaveCurb * 0.63 // 2.78m -> 2.15m smoothly
+      const easeIn = smoothstep(9, 21.5, distSinceCheckpoint)
+      const easeOut = 1 - smoothstep(34.5, 47, distSinceCheckpoint)
+      const bypass = distSinceCheckpoint > 9 && distSinceCheckpoint < 47 ? easeIn * easeOut : 0
+      lateralOffsetM = baseAfterCurb - bypass * 1.72
       break
     }
     case 'left-turn-yield':
@@ -528,7 +523,7 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
       if (parallelCp) {
         const refSample = sampleRouteAtDistance(
           index,
-          Math.min(index.totalLengthM - 10, parallelCp.distanceM + 12.5),
+          Math.min(index.totalLengthM - 10, parallelCp.distanceM + 14.5),
         )
         traffic.push({
           id: 'parked-parallel-target',
@@ -609,9 +604,14 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
           isParked: false,
         })
 
-        // Only alert about TTC bus when it is genuinely AHEAD of the player (never behind!)
+        // Only alert about TTC bus when player is on the same corridor and bus is genuinely AHEAD (never around a corner or behind!)
         const aheadGapM = dist - playerDistM
-        if (spec.kind === 'ttc-bus' && aheadGapM > 0 && aheadGapM < 85) {
+        if (
+          spec.kind === 'ttc-bus' &&
+          playerDistM >= spec.minDistM - 15 &&
+          aheadGapM > 0 &&
+          aheadGapM < 85
+        ) {
           nearbyAlert = isBusStop
             ? 'TTC Bus Slowing at Stop Ahead · Leave 3s Space'
             : 'TTC Bus in Right Lane · Maintain Safe Buffer'
