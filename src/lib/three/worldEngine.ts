@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { CoordTuple, G2Route, MapTheme } from '$lib/domain/schema'
 import { lerpAngle } from '$lib/engine/geo'
 import type { SimFrame } from '$lib/engine/simulation'
+import { INITIAL_SUSPENSION_STATE, stepSuspensionDynamics } from '$lib/engine/suspension'
 import type { TrafficActor, WorldSnapshot } from '$lib/engine/traffic'
 import { getFsdPalette } from './fsdTheme'
 import {
@@ -914,6 +915,7 @@ export function createPortUnionWorldEngine(
   let lastRenderedVehicle: PlayerVehicleId = activeVehicleId
   let dwellAnimSec = 0
   let smoothedPitchRad = 0
+  let suspensionState = INITIAL_SUSPENSION_STATE
 
   function update(
     frame: SimFrame,
@@ -954,10 +956,22 @@ export function createPortUnionWorldEngine(
     lastFrameDistM = frame.distanceM
     const yawRad = -(smoothedBearing * Math.PI) / 180
     const targetPitch = computeRoadSlopePitchRad(px, pz, smoothedBearing)
-    smoothedPitchRad =
-      !cameraInitialized || jumpedDistance
-        ? targetPitch
-        : smoothedPitchRad + (targetPitch - smoothedPitchRad) * 0.2
+    const shouldResetSuspension = !cameraInitialized || jumpedDistance
+    smoothedPitchRad = shouldResetSuspension
+      ? targetPitch
+      : smoothedPitchRad + (targetPitch - smoothedPitchRad) * 0.2
+
+    suspensionState = stepSuspensionDynamics(
+      suspensionState,
+      {
+        speedKmh: frame.speedKmh,
+        bearingDeg: smoothedBearing,
+        isBraking: frame.isBraking,
+        isDwelling: frame.isDwelling,
+      },
+      deltaSec,
+      shouldResetSuspension,
+    )
 
     if (frame.isDwelling) {
       dwellAnimSec += deltaSec
@@ -970,9 +984,10 @@ export function createPortUnionWorldEngine(
     }
 
     if (playerRig) {
-      playerRig.root.position.set(px, py, pz)
+      playerRig.root.position.set(px, py + suspensionState.heaveM, pz)
       playerRig.root.rotation.y = yawRad + maneuverYawOffset
-      playerRig.root.rotation.x = smoothedPitchRad
+      playerRig.root.rotation.x = smoothedPitchRad + suspensionState.pitchOffsetRad
+      playerRig.root.rotation.z = suspensionState.rollRad
 
       const steerRad = -(frame.wheelSteerDeg * Math.PI) / 180
       for (const pivot of playerRig.frontWheelPivots) {

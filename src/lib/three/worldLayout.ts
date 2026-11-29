@@ -539,8 +539,15 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
     radius: 5.6,
   })
 
-  // 2. Route B unique stop: Vandorf St x Sheppard Ave E!
+  // 2. Route B unique stop & clean Tideswell -> Vandorf intersection pad!
   addStopApproach('vandorf-sheppard', idxB, 961, 8.6, 'stop', 'right', 2.15)
+  const tidVanCorner = lngLatToWorldXZ(sampleRouteAtDistance(idxB, 805.5).position)
+  intersectionPads.push({
+    id: 'pad-tideswell-vandorf',
+    x: tidVanCorner[0],
+    z: tidVanCorner[1],
+    radius: 5.8,
+  })
 
   // 3. Authentic Ontario Regulatory & Warning Signs strictly on the RIGHT curb verge!
   const addCurbSign = (
@@ -573,7 +580,11 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
   addCurbSign('warn-signal-ahead-kingston', idxA, 1345, 14.4, 'signal-ahead')
   addCurbSign('ttc-bus-stop-kingston', idxA, 1575, 14.4, 'ttc-bus-stop')
   addCurbSign('warn-signal-ahead-rylander', idxA, 1650, 14.4, 'signal-ahead')
-  // Route B extended Sheppard signs
+  // Route B dedicated Vandorf St & Extended Sheppard Ontario signs
+  addCurbSign('max40-vandorf-east', idxB, 832, 8.6, 'max40')
+  addCurbSign('warn-hill-grade-vandorf', idxB, 862, 8.6, 'hill-grade')
+  addCurbSign('warn-stop-ahead-vandorf', idxB, 922, 8.6, 'stop-ahead')
+  addCurbSign('max60-sheppard-vandorf', idxB, 1030, 14.4, 'max60')
   addCurbSign('warn-cyclist-share-route-b', idxB, 1120, 14.4, 'cyclist-share')
 
   // Straight lane arrow mid-Sheppard Ave E right curb lane

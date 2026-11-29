@@ -132,11 +132,11 @@
     <div class="min-w-0 flex-1">
       <div class="flex items-baseline gap-2">
         {#if showCountdown}
-          <span class="text-[15px] font-extrabold font-mono-num leading-none tracking-tight">
+          <span class="text-[15px] font-extrabold font-mono-num leading-none tracking-tight whitespace-nowrap shrink-0">
             {formatDistance(frame.distanceToNextM)}
           </span>
         {:else if frame.isDwelling}
-          <span class="text-[11px] font-extrabold uppercase tracking-wider text-amber-500 leading-none">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-amber-500 leading-none whitespace-nowrap shrink-0">
             HOLD
           </span>
         {/if}

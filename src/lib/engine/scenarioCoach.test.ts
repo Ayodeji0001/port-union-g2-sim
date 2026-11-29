@@ -1,6 +1,7 @@
 import { Effect, Layer, ManagedRuntime } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { G2_ROUTES } from '../data/routes'
+import { computeRouteRoadFurniture } from '../three/worldLayout'
 import { buildRouteIndex } from './geo'
 import { evaluateScenarioCue } from './scenarioCoach'
 import { SimulationEngine, SimulationEngineLive } from './simulation'
@@ -69,5 +70,46 @@ describe('Ontario G2 Scenario Coach & Synchronized Traffic Signals', () => {
     const turning = sampleScenarioAt(1715)
     const krLight = turning.world.props.find((p) => p.id === 'light-kingston-rylander')?.lightState
     expect(krLight).toBe('green')
+  })
+
+  it('coaches Route B accurately: transitions STOP -> 60 to MAX 60 after merging and prioritizes AMBER/RED signals over cyclist cues', () => {
+    const routeB = G2_ROUTES[1]
+    const idxB = buildRouteIndex(routeB.coordinates)
+
+    const sampleB = (distM: number, isDwelling = false, elapsedSec = 10) =>
+      runtime.runSync(
+        Effect.gen(function* () {
+          const eng = yield* SimulationEngine
+          const tw = yield* TrafficWorld
+          const base = yield* eng.createInitialState(routeB)
+          const sought = yield* eng.seekDistance(routeB, idxB, base, distM)
+          const state = {
+            ...sought,
+            isPlaying: true,
+            isDwelling,
+            dwellRemainingSec: isDwelling ? 2 : 0,
+          }
+          const frame = yield* eng.computeFrame(routeB, idxB, state)
+          const world = yield* tw.computeWorld(routeB, idxB, elapsedSec, distM)
+          return evaluateScenarioCue(routeB, frame, world)
+        }),
+      )
+
+    // Approaching Vandorf x Sheppard stop bar
+    expect(sampleB(948)?.signLabel).toBe('STOP → 60')
+    // Already merged onto 60 km/h Sheppard Ave E (must NOT linger on "Stop Behind Bar"!)
+    expect(sampleB(1040)?.signLabel).toBe('MAX 60')
+    // Approaching Sheppard x Kingston AMBER signal at 1800m (must outrank cyclist even if cyclist is nearby!)
+    expect(sampleB(1800, false, 40)?.signLabel).toBe('AMBER')
+    expect(sampleB(1850, true, 40)?.signLabel).toBe('RED LIGHT')
+
+    // Route B dedicated Ontario signage & clean Tideswell x Vandorf intersection pad
+    const furniture = computeRouteRoadFurniture()
+    const signIds = new Set(furniture.signs.map((s) => s.id))
+    expect(signIds.has('max40-vandorf-east')).toBe(true)
+    expect(signIds.has('warn-hill-grade-vandorf')).toBe(true)
+    expect(signIds.has('warn-stop-ahead-vandorf')).toBe(true)
+    expect(signIds.has('max60-sheppard-vandorf')).toBe(true)
+    expect(furniture.intersectionPads.some((p) => p.id === 'pad-tideswell-vandorf')).toBe(true)
   })
 })
