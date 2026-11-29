@@ -328,13 +328,25 @@ export interface CrosswalkPlacement {
   readonly roadWidth: number
 }
 
+export type RoadSignKind =
+  | 'stop'
+  | 'stop-all-way'
+  | 'max40'
+  | 'max60'
+  | 'school-zone'
+  | 'stop-ahead'
+  | 'hill-grade'
+  | 'cyclist-share'
+  | 'signal-ahead'
+  | 'ttc-bus-stop'
+
 export interface RoadSignPlacement {
   readonly id: string
   readonly x: number
   readonly z: number
   readonly coord: CoordTuple
   readonly approachBearingDeg: number
-  readonly kind: 'stop' | 'stop-all-way' | 'max40' | 'max60'
+  readonly kind: RoadSignKind
 }
 
 export interface TrafficSignalPlacement {
@@ -530,26 +542,39 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
   // 2. Route B unique stop: Vandorf St x Sheppard Ave E!
   addStopApproach('vandorf-sheppard', idxB, 961, 8.6, 'stop', 'right', 2.15)
 
-  // 3. Regulatory MAXIMUM 40 / MAXIMUM 60 speed limit signs strictly on the RIGHT curb verge!
-  const addSpeedSign = (
+  // 3. Authentic Ontario Regulatory & Warning Signs strictly on the RIGHT curb verge!
+  const addCurbSign = (
     id: string,
     idx: ReturnType<typeof buildRouteIndex>,
     distM: number,
     roadWidth: number,
-    kind: 'max40' | 'max60',
+    kind: RoadSignKind,
   ) => {
     const s = sampleRouteAtDistance(idx, distM)
-    const coord = offsetCoordLateral(s.position, s.bearing, roadWidth / 2 + 1.4)
+    const coord = offsetCoordLateral(s.position, s.bearing, roadWidth / 2 + 1.45)
     const [x, z] = lngLatToWorldXZ(coord)
     signs.push({ id, x, z, coord, approachBearingDeg: s.bearing, kind })
   }
 
-  addSpeedSign('max40-rylander-west', idxA, 130, 8.6, 'max40')
-  addSpeedSign('max40-tideswell-north', idxA, 330, 8.6, 'max40')
-  addSpeedSign('max40-durness-east', idxA, 595, 8.6, 'max40')
-  addSpeedSign('max60-sheppard-east', idxA, 1110, 14.4, 'max60')
-  addSpeedSign('max60-kingston-sw', idxA, 1545, 14.4, 'max60')
-  addSpeedSign('max40-rylander-return', idxA, 1915, 8.6, 'max40')
+  // Regulatory MAXIMUM 40 / 60 speed signs
+  addCurbSign('max40-rylander-west', idxA, 130, 8.6, 'max40')
+  addCurbSign('max40-tideswell-north', idxA, 325, 8.6, 'max40')
+  addCurbSign('max40-durness-east', idxA, 595, 8.6, 'max40')
+  addCurbSign('max60-sheppard-east', idxA, 1085, 14.4, 'max60')
+  addCurbSign('max60-kingston-sw', idxA, 1525, 14.4, 'max60')
+  addCurbSign('max40-rylander-return', idxA, 1915, 8.6, 'max40')
+
+  // Ontario Warning & G2 Exam Context Signs (Stop Ahead, School Zone 40, Uphill Grade, Cyclist 1m, Signal Ahead, TTC 86 Bus Stop!)
+  addCurbSign('warn-stop-ahead-tideswell', idxA, 190, 8.6, 'stop-ahead')
+  addCurbSign('warn-school-zone-tideswell', idxA, 365, 8.6, 'school-zone')
+  addCurbSign('warn-hill-grade-durness', idxA, 645, 8.6, 'hill-grade')
+  addCurbSign('warn-stop-ahead-durnford', idxA, 885, 8.6, 'stop-ahead')
+  addCurbSign('warn-cyclist-share-sheppard', idxA, 1135, 14.4, 'cyclist-share')
+  addCurbSign('warn-signal-ahead-kingston', idxA, 1345, 14.4, 'signal-ahead')
+  addCurbSign('ttc-bus-stop-kingston', idxA, 1575, 14.4, 'ttc-bus-stop')
+  addCurbSign('warn-signal-ahead-rylander', idxA, 1650, 14.4, 'signal-ahead')
+  // Route B extended Sheppard signs
+  addCurbSign('warn-cyclist-share-route-b', idxB, 1120, 14.4, 'cyclist-share')
 
   // Straight lane arrow mid-Sheppard Ave E right curb lane
   const shepStraight = sampleRouteAtDistance(idxA, 1185)

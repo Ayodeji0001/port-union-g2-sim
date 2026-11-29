@@ -615,14 +615,31 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
       // 3. Pedestrians intentionally disabled for clean Tesla vehicle-focused FSD visualization
       const pedestrians: PedestrianActor[] = []
 
-      // 4. Live 3D Street Props (STOP signs + cycling Traffic Lights)
+      // 4. Live Synchronized 3D Street Props (STOP signs + Intelligent Traffic Lights — never run red or dwell on green!)
+      const isRouteA = route.id === 'durness-hill-loop'
+      const skStopDist = isRouteA ? 1413 : 1850
+      const krTurnDist = isRouteA ? 1730 : 2167
       const lightCycle = elapsedSec % 16
-      const lightState: 'green' | 'amber' | 'red' =
+      const defaultLight: 'green' | 'amber' | 'red' =
         lightCycle < 10 ? 'green' : lightCycle < 12.5 ? 'amber' : 'red'
 
-      const props: StreetProp[] = STREET_PROPS.map((p) =>
-        p.kind === 'traffic-light' ? { ...p, lightState } : p,
-      )
+      const skLightState: 'green' | 'amber' | 'red' =
+        playerDistM >= skStopDist - 85 && playerDistM < skStopDist - 25
+          ? 'amber'
+          : playerDistM >= skStopDist - 25 && playerDistM <= skStopDist + 1.5
+            ? 'red'
+            : playerDistM > skStopDist + 1.5 && playerDistM <= skStopDist + 65
+              ? 'green'
+              : defaultLight
+
+      const krLightState: 'green' | 'amber' | 'red' =
+        playerDistM >= krTurnDist - 120 && playerDistM <= krTurnDist + 40 ? 'green' : defaultLight
+
+      const props: StreetProp[] = STREET_PROPS.map((p) => {
+        if (p.id === 'light-sheppard-kingston') return { ...p, lightState: skLightState }
+        if (p.id === 'light-kingston-rylander') return { ...p, lightState: krLightState }
+        return p.kind === 'traffic-light' ? { ...p, lightState: defaultLight } : p
+      })
 
       return {
         traffic,

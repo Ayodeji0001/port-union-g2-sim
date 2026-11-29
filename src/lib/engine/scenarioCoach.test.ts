@@ -1,0 +1,73 @@
+import { Effect, Layer, ManagedRuntime } from 'effect'
+import { describe, expect, it } from 'vitest'
+import { G2_ROUTES } from '../data/routes'
+import { buildRouteIndex } from './geo'
+import { evaluateScenarioCue } from './scenarioCoach'
+import { SimulationEngine, SimulationEngineLive } from './simulation'
+import { TrafficWorld, TrafficWorldLive } from './traffic'
+
+describe('Ontario G2 Scenario Coach & Synchronized Traffic Signals', () => {
+  const runtime = ManagedRuntime.make(Layer.mergeAll(SimulationEngineLive, TrafficWorldLive))
+  const routeA = G2_ROUTES[0]
+  const idxA = buildRouteIndex(routeA.coordinates)
+
+  function sampleScenarioAt(distM: number, isDwelling = false, elapsedSec = 10) {
+    return runtime.runSync(
+      Effect.gen(function* () {
+        const eng = yield* SimulationEngine
+        const tw = yield* TrafficWorld
+        const base = yield* eng.createInitialState(routeA)
+        const sought = yield* eng.seekDistance(routeA, idxA, base, distM)
+        const state = {
+          ...sought,
+          isPlaying: true,
+          isDwelling,
+          dwellRemainingSec: isDwelling ? 2 : 0,
+        }
+        const frame = yield* eng.computeFrame(routeA, idxA, state)
+        const world = yield* tw.computeWorld(routeA, idxA, elapsedSec, distM)
+        const cue = evaluateScenarioCue(routeA, frame, world)
+        return { frame, world, cue }
+      }),
+    )
+  }
+
+  it('coaches EVERY major Port Union G2 gotcha scenario with exact Ontario sign badges and passing actions', () => {
+    expect(sampleScenarioAt(50).cue?.signLabel).toBe('STOP')
+    expect(sampleScenarioAt(220).cue?.signLabel).toBe('ALL WAY')
+    expect(sampleScenarioAt(340).cue?.signLabel).toBe('SCHOOL 40')
+    expect(sampleScenarioAt(670).cue?.signLabel).toBe('HILL PARK')
+    expect(sampleScenarioAt(910).cue?.signLabel).toBe('STOP')
+    expect(sampleScenarioAt(985).cue?.signLabel).toBe('STOP → 60')
+    expect(sampleScenarioAt(1185, false, 10).cue?.signLabel).toBe('1m BIKE')
+    expect(sampleScenarioAt(1250, false, 10).cue?.signLabel).toBe('M·S·B 60')
+    expect(sampleScenarioAt(1540).cue?.signLabel).toBe('TTC 86')
+    expect(sampleScenarioAt(1700).cue?.signLabel).toBe('60 → 40')
+    expect(sampleScenarioAt(2045).cue?.signLabel).toBe('YIELD LEFT')
+    expect(sampleScenarioAt(2145).cue?.signLabel).toBe('FINAL BAY')
+  })
+
+  it('synchronizes the Sheppard x Kingston traffic signal: AMBER on approach -> RED at stop bar -> GREEN on departure (never runs red!)', () => {
+    const approaching = sampleScenarioAt(1365)
+    const stopping = sampleScenarioAt(1413, true)
+    const departing = sampleScenarioAt(1420, false)
+
+    const lightOf = (w: typeof approaching.world) =>
+      w.props.find((p) => p.id === 'light-sheppard-kingston')?.lightState
+
+    expect(lightOf(approaching.world)).toBe('amber')
+    expect(approaching.cue?.signLabel).toBe('AMBER')
+
+    expect(lightOf(stopping.world)).toBe('red')
+    expect(stopping.cue?.signLabel).toBe('RED LIGHT')
+
+    expect(lightOf(departing.world)).toBe('green')
+    expect(departing.cue?.signLabel).toBe('GREEN')
+  })
+
+  it('holds Kingston x Rylander traffic signal GREEN during the free-flowing right turn onto Rylander Blvd', () => {
+    const turning = sampleScenarioAt(1715)
+    const krLight = turning.world.props.find((p) => p.id === 'light-kingston-rylander')?.lightState
+    expect(krLight).toBe('green')
+  })
+})
