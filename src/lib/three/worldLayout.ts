@@ -373,6 +373,228 @@ export interface IntersectionPadPlacement {
   readonly radius: number
 }
 
+export interface IntersectionRectPatch {
+  readonly x: number
+  readonly z: number
+  readonly widthM: number
+  readonly lengthM: number
+  /** Y-rotation aligning local +Z along the street segment direction */
+  readonly rotY: number
+}
+
+/**
+ * Compute clean, street-aligned asphalt patches for EVERY road-to-road intersection across
+ * the entire Port Union road network (including T-junctions & Plaza Driveway) so yellow centerlines
+ * and white lane dashes NEVER cut across each other inside intersections or spill onto sidewalks!
+ */
+export function computeAllRoadIntersectionPatches(
+  roads: readonly WorldRoad[] = PORT_UNION_ROADS,
+): readonly IntersectionRectPatch[] {
+  interface PolyRoad {
+    readonly name: string
+    readonly width: number
+    readonly pts: readonly (readonly [number, number])[]
+  }
+
+  const allRoads: PolyRoad[] = [
+    ...roads.map((r) => ({ name: r.name, width: r.width, pts: r.pts })),
+    { name: 'Plaza Driveway', width: PLAZA_DRIVEWAY_WIDTH_M, pts: getPlazaDrivewayPoints() },
+  ]
+
+  // Helper: 2D segment intersection or near-touch between A=(a0,a1) and B=(b0,b1)
+  function findSegCrossing(
+    a0: readonly [number, number],
+    a1: readonly [number, number],
+    b0: readonly [number, number],
+    b1: readonly [number, number],
+  ): { x: number; z: number; tA: number; tB: number } | null {
+    const dax = a1[0] - a0[0]
+    const daz = a1[1] - a0[1]
+    const dbx = b1[0] - b0[0]
+    const dbz = b1[1] - b0[1]
+    const denom = dax * dbz - daz * dbx
+    if (Math.abs(denom) > 1e-4) {
+      const rx = b0[0] - a0[0]
+      const rz = b0[1] - a0[1]
+      const tA = (rx * dbz - rz * dbx) / denom
+      const tB = (rx * daz - rz * dax) / denom
+      // Allow tiny 1.5m overshoot at endpoints so slightly gapped OSM T-junctions are still caught!
+      const lenA = Math.hypot(dax, daz) || 1
+      const lenB = Math.hypot(dbx, dbz) || 1
+      const epsA = Math.min(0.35, 1.5 / lenA)
+      const epsB = Math.min(0.35, 1.5 / lenB)
+      if (tA >= -epsA && tA <= 1 + epsA && tB >= -epsB && tB <= 1 + epsB) {
+        const clampedA = Math.max(0, Math.min(1, tA))
+        return {
+          x: a0[0] + dax * clampedA,
+          z: a0[1] + daz * clampedA,
+          tA: clampedA,
+          tB: Math.max(0, Math.min(1, tB)),
+        }
+      }
+    }
+    return null
+  }
+
+  // Compute remaining distance along a polyline in + and - direction from segment i at param t
+  function armExtents(
+    pts: readonly (readonly [number, number])[],
+    segIdx: number,
+    t: number,
+  ): readonly [number, number] {
+    const segLen = Math.hypot(
+      pts[segIdx][0] - pts[segIdx - 1][0],
+      pts[segIdx][1] - pts[segIdx - 1][1],
+    )
+    let neg = segLen * t
+    for (let k = segIdx - 1; k >= 1; k--) {
+      neg += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1])
+      if (neg > 18) break
+    }
+    let pos = segLen * (1 - t)
+    for (let k = segIdx + 1; k < pts.length; k++) {
+      pos += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1])
+      if (pos > 18) break
+    }
+    return [neg, pos]
+  }
+
+  const patches: IntersectionRectPatch[] = []
+  const seenKeys = new Set<string>()
+
+  for (let i = 0; i < allRoads.length; i++) {
+    const rA = allRoads[i]
+    for (let j = i + 1; j < allRoads.length; j++) {
+      const rB = allRoads[j]
+      for (let sa = 1; sa < rA.pts.length; sa++) {
+        const a0 = rA.pts[sa - 1]
+        const a1 = rA.pts[sa]
+        const lenA = Math.hypot(a1[0] - a0[0], a1[1] - a0[1])
+        if (lenA < 1) continue
+        const uxA = (a1[0] - a0[0]) / lenA
+        const uzA = (a1[1] - a0[1]) / lenA
+
+        for (let sb = 1; sb < rB.pts.length; sb++) {
+          const b0 = rB.pts[sb - 1]
+          const b1 = rB.pts[sb]
+          const lenB = Math.hypot(b1[0] - b0[0], b1[1] - b0[1])
+          if (lenB < 1) continue
+          const uxB = (b1[0] - b0[0]) / lenB
+          const uzB = (b1[1] - b0[1]) / lenB
+
+          const dot = Math.abs(uxA * uxB + uzA * uzB)
+          // Only patch genuine angular crossings (>= 22°), not collinear same-street segments!
+          if (dot > Math.cos((22 * Math.PI) / 180)) continue
+
+          const cross = findSegCrossing(a0, a1, b0, b1)
+          if (!cross) continue
+
+          const key = `${Math.round(cross.x / 3)},${Math.round(cross.z / 3)},${Math.min(i, j)},${Math.max(i, j)}`
+          if (seenKeys.has(key)) continue
+          seenKeys.add(key)
+
+          const sinTheta = Math.max(0.55, Math.sqrt(Math.max(0, 1 - dot * dot)))
+          const [negA, posA] = armExtents(rA.pts, sa, cross.tA)
+          const [negB, posB] = armExtents(rB.pts, sb, cross.tB)
+
+          const reachA = rB.width / 2 / sinTheta + 0.85
+          const reachB = rA.width / 2 / sinTheta + 0.85
+
+          // Patch along Road A strictly within Road A's outer curb lines and existing arms
+          const aBack = Math.min(negA + 0.25, reachA)
+          const aFwd = Math.min(posA + 0.25, reachA)
+          const aLen = aBack + aFwd
+          if (aLen > 1.5) {
+            const aShift = (aFwd - aBack) / 2
+            patches.push({
+              x: cross.x + uxA * aShift,
+              z: cross.z + uzA * aShift,
+              widthM: Math.max(2, rA.width - 0.16),
+              lengthM: aLen,
+              rotY: Math.atan2(uxA, uzA),
+            })
+          }
+
+          // Patch along Road B strictly within Road B's outer curb lines and existing arms
+          const bBack = Math.min(negB + 0.25, reachB)
+          const bFwd = Math.min(posB + 0.25, reachB)
+          const bLen = bBack + bFwd
+          if (bLen > 1.5) {
+            const bShift = (bFwd - bBack) / 2
+            patches.push({
+              x: cross.x + uxB * bShift,
+              z: cross.z + uzB * bShift,
+              widthM: Math.max(2, rB.width - 0.16),
+              lengthM: bLen,
+              rotY: Math.atan2(uxB, uzB),
+            })
+          }
+        }
+      }
+    }
+  }
+
+  return patches
+}
+
+/**
+ * Detect redundant shallow-angle overlapping OSM split-carriageway roads (e.g., duplicate Sheppard/Kingston
+ * divided-boulevard ribbons) whose asphalt should still render, but whose overlapping second set of
+ * double-yellow centerlines should be skipped so lane stripes never form an X across the roadway!
+ */
+export function computeSkipMarkingsRoadIndices(
+  roads: readonly WorldRoad[] = PORT_UNION_ROADS,
+): ReadonlySet<number> {
+  const skip = new Set<number>()
+  const roadLen = (r: WorldRoad) => {
+    let total = 0
+    for (let i = 1; i < r.pts.length; i++) {
+      total += Math.hypot(r.pts[i][0] - r.pts[i - 1][0], r.pts[i][1] - r.pts[i - 1][1])
+    }
+    return total
+  }
+  const lengths = roads.map(roadLen)
+
+  for (let i = 0; i < roads.length; i++) {
+    const rA = roads[i]
+    if (rA.lanes < 4 || rA.pts.length < 2) continue
+    const midIdx = Math.floor(rA.pts.length / 2)
+    const p0 = rA.pts[Math.max(0, midIdx - 1)]
+    const p1 = rA.pts[midIdx]
+    const mx = (p0[0] + p1[0]) / 2
+    const mz = (p0[1] + p1[1]) / 2
+    const lA = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1
+    const uxA = (p1[0] - p0[0]) / lA
+    const uzA = (p1[1] - p0[1]) / lA
+
+    for (let j = 0; j < roads.length; j++) {
+      if (i === j || skip.has(j)) continue
+      const rB = roads[j]
+      if (rB.lanes < 4 || rB.name !== rA.name) continue
+      // Keep the longer (or lower-index on tie) primary carriageway markings; skip the shorter overlapping twin!
+      if (lengths[j] < lengths[i] - 0.5 || (Math.abs(lengths[j] - lengths[i]) <= 0.5 && j > i)) {
+        continue
+      }
+      for (let sb = 1; sb < rB.pts.length; sb++) {
+        const b0 = rB.pts[sb - 1]
+        const b1 = rB.pts[sb]
+        const d = distPointToSegmentXZ(mx, mz, b0[0], b0[1], b1[0], b1[1])
+        if (d < rA.width * 0.72) {
+          const lB = Math.hypot(b1[0] - b0[0], b1[1] - b0[1]) || 1
+          const dot = Math.abs((uxA * (b1[0] - b0[0]) + uzA * (b1[1] - b0[1])) / lB)
+          if (dot > Math.cos((32 * Math.PI) / 180)) {
+            skip.add(i)
+            break
+          }
+        }
+      }
+      if (skip.has(i)) break
+    }
+  }
+
+  return skip
+}
+
 export interface RouteRoadFurniture {
   readonly crosswalks: readonly CrosswalkPlacement[]
   readonly signs: readonly RoadSignPlacement[]
@@ -482,13 +704,13 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
   // 1. All Route A stop bars, crosswalks, signs & signals (aligned strictly to stop checkpoints!)
   addStopApproach('plaza-exit', idxA, 70, 10.4, 'stop', 'left', 1.35)
   addStopApproach('rylander-tideswell', idxA, 244, 8.6, 'stop-all-way', 'right', 2.15)
-  addStopApproach('durness-durnford', idxA, 931, 8.6, 'stop', 'left', 2.15)
-  addStopApproach('durnford-sheppard', idxA, 1007, 8.6, 'stop', 'right', 2.15)
-  addStopApproach('sheppard-kingston', idxA, 1413, 14.4, 'signal', 'right', 5.35)
+  addStopApproach('durness-durnford', idxA, 931, 8.6, 'stop', 'right', 2.15)
+  addStopApproach('durnford-sheppard', idxA, 1110, 8.6, 'stop', 'right', 2.15)
+  addStopApproach('sheppard-kingston', idxA, 1516, 14.4, 'signal', 'right', 5.35)
 
   // Kingston -> Rylander right-turn traffic signal (aligned strictly to straight Kingston Rd approach!)
-  const kingRylBase = sampleRouteAtDistance(idxA, 1706)
-  const kingRylBrg = sampleRouteAtDistance(idxA, 1696).bearing
+  const kingRylBase = sampleRouteAtDistance(idxA, 1809)
+  const kingRylBrg = sampleRouteAtDistance(idxA, 1799).bearing
   const kingRylCwCoord = offsetCoordLateral(kingRylBase.position, (kingRylBrg + 270) % 360, 5.75)
   const [krCwX, krCwZ] = lngLatToWorldXZ(kingRylCwCoord)
   crosswalks.push({
@@ -511,7 +733,7 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
     approachBearingDeg: kingRylBrg,
     roadWidth: 14.4,
   })
-  const krArrowSample = sampleRouteAtDistance(idxA, 1692)
+  const krArrowSample = sampleRouteAtDistance(idxA, 1795)
   const [krAx, krAz] = lngLatToWorldXZ(
     offsetCoordLateral(krArrowSample.position, krArrowSample.bearing, 5.35),
   )
@@ -522,7 +744,7 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
     bearingDeg: krArrowSample.bearing,
     kind: 'right',
   })
-  const krCorner = lngLatToWorldXZ(sampleRouteAtDistance(idxA, 1726).position)
+  const krCorner = lngLatToWorldXZ(sampleRouteAtDistance(idxA, 1829).position)
   intersectionPads.push({
     id: 'pad-kingston-rylander',
     x: krCorner[0],
@@ -540,8 +762,8 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
   })
 
   // 2. Route B unique stop & clean Tideswell -> Vandorf intersection pad!
-  addStopApproach('vandorf-sheppard', idxB, 961, 8.6, 'stop', 'right', 2.15)
-  const tidVanCorner = lngLatToWorldXZ(sampleRouteAtDistance(idxB, 805.5).position)
+  addStopApproach('vandorf-sheppard', idxB, 1058, 8.6, 'stop', 'right', 2.15)
+  const tidVanCorner = lngLatToWorldXZ(sampleRouteAtDistance(idxB, 902).position)
   intersectionPads.push({
     id: 'pad-tideswell-vandorf',
     x: tidVanCorner[0],
@@ -567,28 +789,28 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
   addCurbSign('max40-rylander-west', idxA, 130, 8.6, 'max40')
   addCurbSign('max40-tideswell-north', idxA, 325, 8.6, 'max40')
   addCurbSign('max40-durness-east', idxA, 595, 8.6, 'max40')
-  addCurbSign('max60-sheppard-east', idxA, 1085, 14.4, 'max60')
-  addCurbSign('max60-kingston-sw', idxA, 1525, 14.4, 'max60')
-  addCurbSign('max40-rylander-return', idxA, 1915, 8.6, 'max40')
+  addCurbSign('max60-sheppard-east', idxA, 1188, 14.4, 'max60')
+  addCurbSign('max60-kingston-sw', idxA, 1628, 14.4, 'max60')
+  addCurbSign('max40-rylander-return', idxA, 2018, 8.6, 'max40')
 
   // Ontario Warning & G2 Exam Context Signs (Stop Ahead, School Zone 40, Uphill Grade, Cyclist 1m, Signal Ahead, TTC 86 Bus Stop!)
   addCurbSign('warn-stop-ahead-tideswell', idxA, 190, 8.6, 'stop-ahead')
   addCurbSign('warn-school-zone-tideswell', idxA, 365, 8.6, 'school-zone')
   addCurbSign('warn-hill-grade-durness', idxA, 645, 8.6, 'hill-grade')
   addCurbSign('warn-stop-ahead-durnford', idxA, 885, 8.6, 'stop-ahead')
-  addCurbSign('warn-cyclist-share-sheppard', idxA, 1135, 14.4, 'cyclist-share')
-  addCurbSign('warn-signal-ahead-kingston', idxA, 1345, 14.4, 'signal-ahead')
-  addCurbSign('ttc-bus-stop-kingston', idxA, 1575, 14.4, 'ttc-bus-stop')
-  addCurbSign('warn-signal-ahead-rylander', idxA, 1650, 14.4, 'signal-ahead')
+  addCurbSign('warn-cyclist-share-sheppard', idxA, 1238, 14.4, 'cyclist-share')
+  addCurbSign('warn-signal-ahead-kingston', idxA, 1448, 14.4, 'signal-ahead')
+  addCurbSign('ttc-bus-stop-kingston', idxA, 1678, 14.4, 'ttc-bus-stop')
+  addCurbSign('warn-signal-ahead-rylander', idxA, 1753, 14.4, 'signal-ahead')
   // Route B dedicated Vandorf St & Extended Sheppard Ontario signs
-  addCurbSign('max40-vandorf-east', idxB, 832, 8.6, 'max40')
-  addCurbSign('warn-hill-grade-vandorf', idxB, 862, 8.6, 'hill-grade')
-  addCurbSign('warn-stop-ahead-vandorf', idxB, 922, 8.6, 'stop-ahead')
-  addCurbSign('max60-sheppard-vandorf', idxB, 1030, 14.4, 'max60')
-  addCurbSign('warn-cyclist-share-route-b', idxB, 1120, 14.4, 'cyclist-share')
+  addCurbSign('max40-vandorf-east', idxB, 929, 8.6, 'max40')
+  addCurbSign('warn-hill-grade-vandorf', idxB, 959, 8.6, 'hill-grade')
+  addCurbSign('warn-stop-ahead-vandorf', idxB, 1019, 8.6, 'stop-ahead')
+  addCurbSign('max60-sheppard-vandorf', idxB, 1127, 14.4, 'max60')
+  addCurbSign('warn-cyclist-share-route-b', idxB, 1217, 14.4, 'cyclist-share')
 
   // Straight lane arrow mid-Sheppard Ave E right curb lane
-  const shepStraight = sampleRouteAtDistance(idxA, 1185)
+  const shepStraight = sampleRouteAtDistance(idxA, 1288)
   const [ssx, ssz] = lngLatToWorldXZ(
     offsetCoordLateral(shepStraight.position, shepStraight.bearing, 5.35),
   )
@@ -645,7 +867,7 @@ export interface BusShelterPlacement {
 /** Exact glass-and-steel Toronto TTC Bus Shelter on Kingston Rd right where TTC Bus 86 pauses! */
 export function getKingstonTtcBusShelterPlacement(): BusShelterPlacement {
   const idxA = buildRouteIndex(G2_ROUTES[0].coordinates)
-  const stopSample = sampleRouteAtDistance(idxA, 1585)
+  const stopSample = sampleRouteAtDistance(idxA, 1688)
   const shelterCoord = offsetCoordLateral(stopSample.position, stopSample.bearing, 14.4 / 2 + 2.35)
   const [x, z] = lngLatToWorldXZ(shelterCoord)
   return { x, z, bearingDeg: stopSample.bearing }

@@ -234,17 +234,17 @@ export class TrafficWorld extends Context.Tag('TrafficWorld')<TrafficWorld, Traf
  */
 function buildRouteTrafficSpecs(route: G2Route): readonly TrafficSpec[] {
   const isRouteA = route.id === 'durness-hill-loop'
-  const shepMin = isRouteA ? 1045 : 1005
-  const shepMax = isRouteA ? 1392 : 1830
+  const shepMin = isRouteA ? 1148 : 1102
+  const shepMax = isRouteA ? 1495 : 1926
   const shepSpan = shepMax - shepMin
 
-  const kingMin = isRouteA ? 1450 : 1885
-  const kingMax = isRouteA ? 1702 : 2138
+  const kingMin = isRouteA ? 1553 : 1982
+  const kingMax = isRouteA ? 1805 : 2235
   const kingSpan = kingMax - kingMin
-  const kingBusStop = isRouteA ? 1585 : 2020
+  const kingBusStop = isRouteA ? 1688 : 2117
 
-  const rylRetMin = isRouteA ? 1755 : 2190
-  const rylRetMax = isRouteA ? 2050 : 2485
+  const rylRetMin = isRouteA ? 1858 : 2287
+  const rylRetMax = isRouteA ? 2153 : 2582
   const rylRetSpan = rylRetMax - rylRetMin
 
   const specs: TrafficSpec[] = [
@@ -625,9 +625,9 @@ export const TrafficWorldLive = Layer.succeed(TrafficWorld, {
 
       // 4. Live Synchronized 3D Street Props (STOP signs + Intelligent Traffic Lights — NEVER run red!)
       const isRouteA = route.id === 'durness-hill-loop'
-      const skStopDist = isRouteA ? 1413 : 1850
+      const skStopDist = isRouteA ? 1516 : 1947
       const skCpId = isRouteA ? 'r1-kingston-right' : 'r2-kingston-right'
-      const krTurnDist = isRouteA ? 1730 : 2167
+      const krTurnDist = isRouteA ? 1833 : 2264
       const lightCycle = elapsedSec % 16
       const defaultLight: 'green' | 'amber' | 'red' =
         lightCycle < 10 ? 'green' : lightCycle < 12.5 ? 'amber' : 'red'

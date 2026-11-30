@@ -33,7 +33,12 @@ test.describe('Port Union G2 Simulator — Tesla v12 Split-Screen & 3-View Cockp
     await page.getByTestId('lighting-toggle-btn').click()
     await page.getByTestId('lighting-toggle-btn').click()
 
-    // Jump straight to Sheppard Ave E and verify synchronized banner, lane guidance, live Scenario Coach & 0 km/h telemetry
+    // Jump to Durnford Rd South Three-Point Turn (next stop is northbound up Durnford to Sheppard Ave E), then Sheppard Ave E
+    await page.getByTestId('drawer-toggle-btn').click()
+    await page.getByTestId('checkpoint-item-r1-three-point').click()
+    await expect(page.getByTestId('nav-banner')).toContainText('Sheppard')
+    await expect(page.getByTestId('speed-limit-sign')).toContainText('40')
+
     await page.getByTestId('drawer-toggle-btn').click()
     await page.getByTestId('checkpoint-item-r1-sheppard-lane').click()
     await expect(page.getByTestId('nav-banner')).toContainText('Sheppard')

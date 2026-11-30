@@ -41,10 +41,13 @@ export interface RouteIndex {
   readonly cumDist: readonly number[]
   readonly totalLengthM: number
   readonly bounds: readonly [CoordTuple, CoordTuple]
+  /** Cumulative distances of exact 180° out-and-back 3-point turn reversal vertices (never Hann-smoothed across!) */
+  readonly reversalDists: readonly number[]
 }
 
 export function buildRouteIndex(coords: readonly CoordTuple[]): RouteIndex {
   const cumDist: number[] = [0]
+  const reversalDists: number[] = []
   let minLon = Number.POSITIVE_INFINITY
   let minLat = Number.POSITIVE_INFINITY
   let maxLon = Number.NEGATIVE_INFINITY
@@ -61,6 +64,15 @@ export function buildRouteIndex(coords: readonly CoordTuple[]): RouteIndex {
     }
   }
 
+  for (let i = 1; i < coords.length - 1; i++) {
+    const bIn = bearingDeg(coords[i - 1], coords[i])
+    const bOut = bearingDeg(coords[i], coords[i + 1])
+    const turnAbs = Math.abs(((((bOut - bIn) % 360) + 540) % 360) - 180)
+    if (turnAbs >= 155) {
+      reversalDists.push(cumDist[i])
+    }
+  }
+
   return {
     coords,
     cumDist,
@@ -69,6 +81,7 @@ export function buildRouteIndex(coords: readonly CoordTuple[]): RouteIndex {
       [minLon, minLat],
       [maxLon, maxLat],
     ],
+    reversalDists,
   }
 }
 
@@ -94,21 +107,37 @@ function samplePointOnly(index: RouteIndex, distM: number): CoordTuple {
 const HANN_OFFSETS_M = [-10, -7.5, -5, -2.5, 0, 2.5, 5, 7.5, 10] as const
 const HANN_WEIGHTS = [0, 0.03661, 0.125, 0.21339, 0.25, 0.21339, 0.125, 0.03661, 0] as const
 
+/** Find the active [minD, maxD] continuous segment interval bounded by route endpoints and any 180° reversal vertices */
+function getContinuousBounds(index: RouteIndex, distM: number): readonly [number, number] {
+  let minD = 0
+  let maxD = index.totalLengthM
+  for (const r of index.reversalDists) {
+    if (r < distM) {
+      if (r > minD) minD = r
+    } else if (r >= distM) {
+      if (r < maxD) maxD = r
+    }
+  }
+  return [minD, maxD]
+}
+
 /**
  * Symmetric raised-cosine corner fillet along the route polyline:
- * - Zero drift (0.000m) on straight road segments, at every STOP line, and at start/end bays.
+ * - Zero drift (0.000m) on straight road segments, at every STOP line, at start/end bays, and at 180° 3-point turn reversals.
  * - Cuts peak angular jerk by ~4x (2.86 -> 0.66 deg/m²) so every 90° intersection turn arcs like silk!
  */
 function sampleSmoothedPoint(index: RouteIndex, distM: number): CoordTuple {
   const clamped = Math.max(0, Math.min(index.totalLengthM, distM))
-  const edgeDist = Math.min(clamped, index.totalLengthM - clamped)
+  const [minD, maxD] = getContinuousBounds(index, clamped)
+  const edgeDist = Math.min(clamped - minD, maxD - clamped)
   if (edgeDist <= 0.5) return samplePointOnly(index, clamped)
 
   const halfSpanScale = Math.min(1, edgeDist / 12)
   let lon = 0
   let lat = 0
   for (let i = 1; i < HANN_OFFSETS_M.length - 1; i++) {
-    const pt = samplePointOnly(index, clamped + HANN_OFFSETS_M[i] * halfSpanScale)
+    const sampleD = Math.max(minD, Math.min(maxD, clamped + HANN_OFFSETS_M[i] * halfSpanScale))
+    const pt = samplePointOnly(index, sampleD)
     const w = HANN_WEIGHTS[i]
     lon += pt[0] * w
     lat += pt[1] * w
@@ -140,9 +169,10 @@ export function sampleRouteAtDistance(
   const p1 = coords[hi]
   const position = sampleSmoothedPoint(index, clamped)
 
-  // Symmetric centered tangent along the C² smoothed curve (ultra-low angular jerk <= 0.72°/m²!)
-  const behindDist = Math.max(0, clamped - 13)
-  const aheadDist = Math.min(index.totalLengthM, clamped + 13)
+  // Symmetric centered tangent strictly inside the continuous leg (never averages across a 180° 3-point turn reversal!)
+  const [minD, maxD] = getContinuousBounds(index, clamped)
+  const behindDist = Math.max(minD, clamped - 13)
+  const aheadDist = Math.min(maxD, clamped + 13)
   const behindPt = sampleSmoothedPoint(index, behindDist)
   const aheadPt = sampleSmoothedPoint(index, aheadDist)
   const bearing =

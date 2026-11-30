@@ -155,19 +155,19 @@ export function evaluateParallelParkPose(uRaw: number): ManeuverPose {
 }
 
 /**
- * Compute authentic real-world Ontario G2 Three-Point Turn (K-Turn) choreography:
- * 1. Pull over to right curb & stop completely (Signal RIGHT, Gear D, 360° check)
- * 2. Point 1: Signal LEFT, Gear D, Full Lock LEFT across road, stop cleanly before far curb
- * 3. Point 2: Signal RIGHT, Gear R (reverse lights ON), Full Lock RIGHT back across road
- * 4. Point 3: Signal LEFT, Gear D, pull cleanly into opposite lane facing 180°!
- * 5. Smoothly rejoin the Port Union route loop via a curb-safe turnaround (ZERO snap/teleport)
+ * Compute authentic real-world Ontario G2 Three-Point Turn (K-Turn) choreography on a true out-and-back street:
+ * 1. Signal RIGHT, pull over to right curb & stop completely (Gear D, 360° scan)
+ * 2. Signal LEFT while stopped, Point 1: Gear D, Full Lock LEFT across road, stop cleanly before far curb
+ * 3. Signal RIGHT, Point 2: Gear R (white reverse lights ON), Full Lock RIGHT back across road, stop before near curb
+ * 4. Signal LEFT, Point 3: Gear D, pull squarely into the opposite right-hand lane facing 180° — and drive away!
+ * ZERO second turnaround, ZERO curb touches, ZERO exit snaps (ends at exact outbound lane handoff!).
  */
 export function evaluateThreePointTurnPose(uRaw: number): ManeuverPose {
   const u = Math.max(0, Math.min(1, uRaw))
 
-  // Step 1a (0.00 -> 0.08): Signal RIGHT, pull over & full stop at right curb
-  if (u < 0.08) {
-    const settleT = segT(u, 0, 0.05)
+  // Step 0 (0.00 -> 0.13): Signal RIGHT, settle cleanly at right curb & full stop
+  if (u < 0.13) {
+    const settleT = segT(u, 0, 0.06)
     return {
       forwardOffsetM: 0,
       lateralOffsetM: lerp(3.05, 3.18, settleT),
@@ -183,8 +183,8 @@ export function evaluateThreePointTurnPose(uRaw: number): ManeuverPose {
     }
   }
 
-  // Step 1b (0.08 -> 0.12): Signal LEFT + 360° blind spot check BEFORE moving into Point 1!
-  if (u < 0.12) {
+  // Step 1a (0.13 -> 0.19): Still stopped — Signal LEFT + 360° check + full lock LEFT BEFORE moving!
+  if (u < 0.19) {
     return {
       forwardOffsetM: 0,
       lateralOffsetM: 3.18,
@@ -200,11 +200,11 @@ export function evaluateThreePointTurnPose(uRaw: number): ManeuverPose {
     }
   }
 
-  // Step 2a (0.12 -> 0.30): Point 1 — Forward full-lock LEFT across road
-  if (u < 0.3) {
-    const t = segT(u, 0.12, 0.3)
+  // Step 1b (0.19 -> 0.43): Point 1 — Forward full-lock LEFT across road
+  if (u < 0.43) {
+    const t = segT(u, 0.19, 0.43)
     return {
-      forwardOffsetM: lerp(0, 4.2, t),
+      forwardOffsetM: lerp(0, 4.4, t),
       lateralOffsetM: lerp(3.18, -1.6, t),
       yawOffsetDeg: lerp(0, -78, t),
       wheelSteerDeg: -34,
@@ -213,15 +213,15 @@ export function evaluateThreePointTurnPose(uRaw: number): ManeuverPose {
       speedKmh: t > 0.85 ? Math.round(lerp(6, 0, (t - 0.85) / 0.15)) : 6,
       isBraking: t > 0.82,
       badgeLabel: 'POINT 1/3',
-      stepLabel: 'Point 1 · Signal LEFT & Full Lock Across',
-      stepAction: 'Left blind spot · Steer full LEFT in D · Stop cleanly before far curb',
+      stepLabel: 'Point 1 · Full Lock LEFT Across Road',
+      stepAction: 'Steer full LEFT in D · Stop cleanly before far curb (never touch curb)',
     }
   }
 
-  // Step 2b (0.30 -> 0.34): Full stop before far curb, shift to R + Signal RIGHT
-  if (u < 0.34) {
+  // Step 2a (0.43 -> 0.48): Full stop before far curb, shift to R + Signal RIGHT
+  if (u < 0.48) {
     return {
-      forwardOffsetM: 4.2,
+      forwardOffsetM: 4.4,
       lateralOffsetM: -1.6,
       yawOffsetDeg: -78,
       wheelSteerDeg: 34,
@@ -235,11 +235,11 @@ export function evaluateThreePointTurnPose(uRaw: number): ManeuverPose {
     }
   }
 
-  // Step 3a (0.34 -> 0.52): Point 2 — Reverse full-lock RIGHT back across road
-  if (u < 0.52) {
-    const t = segT(u, 0.34, 0.52)
+  // Step 2b (0.48 -> 0.72): Point 2 — Reverse full-lock RIGHT back across road
+  if (u < 0.72) {
+    const t = segT(u, 0.48, 0.72)
     return {
-      forwardOffsetM: lerp(4.2, 0.3, t),
+      forwardOffsetM: lerp(4.4, 3.6, t),
       lateralOffsetM: lerp(-1.6, 1.65, t),
       yawOffsetDeg: lerp(-78, -148, t),
       wheelSteerDeg: 34,
@@ -253,10 +253,10 @@ export function evaluateThreePointTurnPose(uRaw: number): ManeuverPose {
     }
   }
 
-  // Step 3b (0.52 -> 0.56): Full stop before near curb, shift to D + Signal LEFT
-  if (u < 0.56) {
+  // Step 3a (0.72 -> 0.77): Full stop before near curb, shift to D + Signal LEFT
+  if (u < 0.77) {
     return {
-      forwardOffsetM: 0.3,
+      forwardOffsetM: 3.6,
       lateralOffsetM: 1.65,
       yawOffsetDeg: -148,
       wheelSteerDeg: -28,
@@ -270,89 +270,24 @@ export function evaluateThreePointTurnPose(uRaw: number): ManeuverPose {
     }
   }
 
-  // Step 4a (0.56 -> 0.68): Point 3 — Forward LEFT squarely into opposite lane (180° complete!)
-  if (u < 0.68) {
-    const t = segT(u, 0.56, 0.68)
-    return {
-      forwardOffsetM: lerp(0.3, -3.8, t),
-      lateralOffsetM: lerp(1.65, -2.15, t),
-      yawOffsetDeg: lerp(-148, -180, t),
-      wheelSteerDeg: lerp(-28, 0, t),
-      gear: 'D',
-      signal: t < 0.7 ? 'left' : 'none',
-      speedKmh: t > 0.82 ? Math.round(lerp(8, 0, (t - 0.82) / 0.18)) : 8,
-      isBraking: t > 0.8,
-      badgeLabel: 'POINT 3/3',
-      stepLabel: 'Point 3 · Enter Opposite Lane Cleanly',
-      stepAction: 'Straighten wheels in new right-hand lane · Cancel signal',
-    }
-  }
-
-  // Step 4b (0.68 -> 0.73): Hold completed 180° 3-point turn briefly!
-  if (u < 0.73) {
-    return {
-      forwardOffsetM: -3.8,
-      lateralOffsetM: -2.15,
-      yawOffsetDeg: -180,
-      wheelSteerDeg: 0,
-      gear: 'D',
-      signal: 'none',
-      speedKmh: 0,
-      isBraking: true,
-      badgeLabel: '180° PASS',
-      stepLabel: '3-Point Turn Complete (180°) ✓',
-      stepAction: 'Zero curb touch · Full 360° scans · Rejoining Port Union route loop',
-    }
-  }
-
-  // Step 5 (0.73 -> 1.00): Curb-safe turnaround back to route heading (ZERO snap/teleport!)
-  if (u < 0.82) {
-    const t = segT(u, 0.73, 0.82)
-    return {
-      forwardOffsetM: lerp(-3.8, -7.2, t),
-      lateralOffsetM: lerp(-2.15, 1.55, t),
-      yawOffsetDeg: lerp(-180, -258, t),
-      wheelSteerDeg: -34,
-      gear: 'D',
-      signal: 'left',
-      speedKmh: 7,
-      isBraking: t > 0.88,
-      badgeLabel: 'REJOIN',
-      stepLabel: 'Turning Back to Continue Route Loop',
-      stepAction: 'Examiner check passed · Returning smoothly toward next intersection',
-    }
-  }
-
-  if (u < 0.91) {
-    const t = segT(u, 0.82, 0.91)
-    return {
-      forwardOffsetM: lerp(-7.2, -3.8, t),
-      lateralOffsetM: lerp(1.55, -1.55, t),
-      yawOffsetDeg: lerp(-258, -328, t),
-      wheelSteerDeg: 34,
-      gear: 'R',
-      signal: 'right',
-      speedKmh: 5,
-      isBraking: t > 0.88,
-      badgeLabel: 'REJOIN',
-      stepLabel: 'Turning Back to Continue Route Loop',
-      stepAction: 'Reversing clear of curb · Preparing to resume Port Union route',
-    }
-  }
-
-  const t = segT(u, 0.91, 1.0)
+  // Step 3b (0.77 -> 1.00): Point 3 — Drive forward LEFT squarely into opposite lane (180°!) and continue!
+  const t = segT(u, 0.77, 1.0)
   return {
-    forwardOffsetM: lerp(-3.8, 0, t),
-    lateralOffsetM: lerp(-1.55, 2.15, t),
-    yawOffsetDeg: lerp(-328, -360, t),
-    wheelSteerDeg: lerp(-24, 0, t),
+    forwardOffsetM: lerp(3.6, 0, t),
+    lateralOffsetM: lerp(1.65, -2.15, t),
+    yawOffsetDeg: lerp(-148, -180, t),
+    wheelSteerDeg: lerp(-28, 0, t),
     gear: 'D',
-    signal: t < 0.7 ? 'left' : 'none',
-    speedKmh: Math.round(lerp(6, 12, t)),
+    signal: t < 0.8 ? 'left' : 'none',
+    speedKmh: Math.round(lerp(5, 9, t)),
     isBraking: false,
-    badgeLabel: 'REJOIN',
-    stepLabel: 'Resuming Port Union Route Loop',
-    stepAction: 'Centered in right driving lane · Accelerate smoothly to 40 km/h',
+    badgeLabel: t > 0.82 ? '180° PASS' : 'POINT 3/3',
+    stepLabel:
+      t > 0.82 ? '3-Point Turn Complete · Drive Opposite Way ✓' : 'Point 3 · Enter Opposite Lane',
+    stepAction:
+      t > 0.82
+        ? 'Centered in new right-hand lane · Cancel signal & drive away smoothly'
+        : 'Straighten wheels into new right-hand lane · Zero curb touch',
   }
 }
 

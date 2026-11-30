@@ -58,7 +58,7 @@ export function evaluateScenarioCue(
 
   // 1. Live Critical Red/Amber Traffic Signal & TTC 86 Bus Hazards (Highest Priority — Auto-Fail Prevention!)
   const skSignal = world.props.find((p) => p.id === 'light-sheppard-kingston')
-  const skDist = isRouteA ? 1413 : 1850
+  const skDist = isRouteA ? 1516 : 1947
   if (d >= skDist - 78 && d <= skDist + 14) {
     const light = skSignal?.lightState ?? 'red'
     if (light !== 'green') {
@@ -93,8 +93,8 @@ export function evaluateScenarioCue(
   // Check if the Sheppard Ave E road cyclist is directly AHEAD (or right alongside) within 55m (never far behind!)
   const cyclist = world.traffic.find((a) => a.kind === 'cyclist')
   if (cyclist) {
-    const shepMin = isRouteA ? 1020 : 980
-    const shepMax = isRouteA ? 1405 : 1840
+    const shepMin = isRouteA ? 1125 : 1075
+    const shepMax = isRouteA ? 1508 : 1938
     if (d >= shepMin && d <= shepMax) {
       const distToCyclist = haversineM(frame.position, cyclist.position)
       const rad = (frame.bearing * Math.PI) / 180
@@ -149,7 +149,7 @@ export function evaluateScenarioCue(
   }
 
   // 3. Speed-Drop Trap: 60 km/h Kingston Rd -> 40 km/h Rylander Blvd
-  const rylReturnDist = isRouteA ? 1730 : 2167
+  const rylReturnDist = isRouteA ? 1833 : 2264
   if (d >= rylReturnDist - 68 && d <= rylReturnDist + 48) {
     return {
       id: 'trap-speed-drop',
@@ -202,8 +202,8 @@ export function evaluateScenarioCue(
       icon: 'stop',
       tone: 'danger',
       signLabel: 'STOP',
-      headline: 'T-Intersection Stop · Turn Left on Durnford',
-      action: 'Complete 3s stop behind white line · Exaggerated Left → Right → Left scan',
+      headline: 'T-Intersection Stop · Turn Right on Durnford South',
+      action: 'Complete 3s stop behind white line · Turn right for 3-point turn',
     }
   }
 

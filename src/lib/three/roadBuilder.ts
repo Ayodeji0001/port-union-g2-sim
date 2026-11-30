@@ -4,10 +4,12 @@ import { PORT_UNION_BUILDINGS, PORT_UNION_ROADS } from '$lib/data/portUnionWorld
 import type { CoordTuple, G2Route } from '$lib/domain/schema'
 import { getFsdPalette } from './fsdTheme'
 import {
+  computeAllRoadIntersectionPatches,
   computeRoadSlopePitchRad,
   computeRouteRoadFurniture,
   computeSafeFireHydrantPlacements,
   computeSafeStreetLampPlacements,
+  computeSkipMarkingsRoadIndices,
   getElevationAtXZ,
   getKingstonTtcBusShelterPlacement,
   getPlazaDrivewayPoints,
@@ -585,17 +587,21 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
   const markings2Geos: THREE.BufferGeometry[] = []
   const markings4Geos: THREE.BufferGeometry[] = []
 
-  for (const road of PORT_UNION_ROADS) {
+  const skipMarkingRoads = computeSkipMarkingsRoadIndices(PORT_UNION_ROADS)
+  for (let rIdx = 0; rIdx < PORT_UNION_ROADS.length; rIdx++) {
+    const road = PORT_UNION_ROADS[rIdx]
     const swGeo = buildRoadRibbonGeometry(road.pts, road.width + 4.2, -0.01, 10)
     if (swGeo) sidewalkGeos.push(swGeo)
 
     const rdGeo = buildRoadRibbonGeometry(road.pts, road.width, 0.02, 12)
     if (rdGeo) asphaltGeos.push(rdGeo)
 
-    const mkGeo = buildRoadRibbonGeometry(road.pts, road.width, 0.044, 22)
-    if (mkGeo) {
-      if (road.lanes >= 4) markings4Geos.push(mkGeo)
-      else markings2Geos.push(mkGeo)
+    if (!skipMarkingRoads.has(rIdx)) {
+      const mkGeo = buildRoadRibbonGeometry(road.pts, road.width, 0.044, 22)
+      if (mkGeo) {
+        if (road.lanes >= 4) markings4Geos.push(mkGeo)
+        else markings2Geos.push(mkGeo)
+      }
     }
   }
 
@@ -641,12 +647,21 @@ export function buildPortUnion3DWorld(scene: THREE.Scene): BuiltWorldHandles {
   // Compute exact route-derived crosswalks, STOP bars, signs, signals, arrows & intersection pads
   const furniture = computeRouteRoadFurniture()
 
-  // 3b. Clean Asphalt Intersection Pads (above lane stripes 0.044, below crosswalks 0.056)
+  // 3b. Clean Asphalt Intersection Patches across ALL Port Union road junctions (above lane stripes 0.044, below crosswalks 0.056)
+  // Guarantees ZERO yellow centerlines or white lane dashes ever cut across each other inside any intersection!
   const padGeos: THREE.BufferGeometry[] = []
   for (const pad of furniture.intersectionPads) {
     const g = new THREE.CircleGeometry(pad.radius, 18)
     g.rotateX(-Math.PI / 2)
     g.translate(pad.x, getElevationAtXZ(pad.x, pad.z) + 0.049, pad.z)
+    padGeos.push(g)
+  }
+  const rectPatches = computeAllRoadIntersectionPatches(PORT_UNION_ROADS)
+  for (const patch of rectPatches) {
+    const g = new THREE.PlaneGeometry(patch.widthM, patch.lengthM)
+    g.rotateX(-Math.PI / 2)
+    g.rotateY(patch.rotY)
+    g.translate(patch.x, getElevationAtXZ(patch.x, patch.z) + 0.0495, patch.z)
     padGeos.push(g)
   }
   const mergedPads = safeMerge(padGeos)

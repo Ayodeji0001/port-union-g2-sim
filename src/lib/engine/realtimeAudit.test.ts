@@ -201,6 +201,7 @@ describe('Real-Time 20 Hz Traffic & Collision Frame Auditor (Route A + Route B)'
       let elapsed = 0
       let prevPos: readonly [number, number] | null = null
       let prevLat: number | null = null
+      let prevWasManeuver = false
       let prevSpeedKmh: number | null = null
       let prevWasApproachingStopId: string | null = null
       const playerJumps: string[] = []
@@ -226,7 +227,9 @@ describe('Real-Time 20 Hz Traffic & Collision Frame Auditor (Route A + Route B)'
 
           const allowReverse = frame.activeManeuver !== null && frame.gear === 'R'
           const maxFrameMoveM = frame.activeManeuver !== null ? 0.65 : 1.35
-          const latJump = !frame.activeManeuver && dLat > 0.22
+          // On the exact 1-frame exit from a 180° 3-point turn, street-frame lateralOffsetM flips sign (-2.15 -> +2.15)
+          // for the EXACT same physical point on asphalt (moveM <= 0.15m proves zero physical lateral snap!)
+          const latJump = !frame.activeManeuver && !prevWasManeuver && dLat > 0.22
           const badReverse = !allowReverse && fwdDot < -0.05
 
           if (moveM > maxFrameMoveM || latJump || badReverse) {
@@ -334,6 +337,7 @@ describe('Real-Time 20 Hz Traffic & Collision Frame Auditor (Route A + Route B)'
 
         prevPos = [px, pz]
         prevLat = frame.lateralOffsetM
+        prevWasManeuver = frame.activeManeuver !== null
         prevSpeedKmh = frame.speedKmh
         prevWasApproachingStopId = upcomingDwell
 
@@ -406,6 +410,12 @@ describe('Real-Time 20 Hz Traffic & Collision Frame Auditor (Route A + Route B)'
 
       for (let d = 1; d <= idx.totalLengthM; d += 1) {
         const b = sampleRouteAtDistance(idx, d).bearing
+        const nearReversal = idx.reversalDists.some((r) => Math.abs(d - r) <= 2)
+        if (nearReversal) {
+          prevB = b
+          prevDelta = 0
+          continue
+        }
         const delta = ((((b - prevB) % 360) + 540) % 360) - 180
         maxDBrg = Math.max(maxDBrg, Math.abs(delta))
         maxAngularJerk = Math.max(maxAngularJerk, Math.abs(delta - prevDelta))
