@@ -5,11 +5,13 @@ import { G2_ROUTES } from '$lib/data/routes'
 import { buildRouteIndex, sampleRouteAtDistance } from '$lib/engine/geo'
 import { TrafficWorld, TrafficWorldLive } from '$lib/engine/traffic'
 import {
+  computeAllRoadIntersectionPatches,
   computeRoadSlopePitchRad,
   computeRouteRoadFurniture,
   computeSafeFireHydrantPlacements,
   computeSafeStreetLampPlacements,
   computeSafeTreePlacements,
+  computeSkipMarkingsRoadIndices,
   distPointToSegmentXZ,
   getElevationAtXZ,
   getKingstonTtcBusShelterPlacement,
@@ -89,8 +91,9 @@ describe('Port Union 3D World Geometric Invariants (Zero Collisions & Exact Alig
 
   it('covers 100% of plaza exit and plaza return route points with paved plaza driveway asphalt', () => {
     const plazaDrive = getPlazaDrivewayPoints()
-    // Check departure (0..82m) and return (2088..2167m) along Route A
-    for (const d of [0, 15, 30, 45, 60, 74, 82, 2090, 2110, 2135, 2167]) {
+    const total = idxA.totalLengthM
+    // Check departure (0..82m) and final plaza return (last 80m) along Route A
+    for (const d of [0, 15, 30, 45, 60, 74, 82, total - 78, total - 55, total - 30, total]) {
       const [px, pz] = lngLatToWorldXZ(sampleRouteAtDistance(idxA, d).position)
       let minD = Number.POSITIVE_INFINITY
       for (let i = 1; i < plazaDrive.length; i++) {
@@ -264,5 +267,17 @@ describe('Port Union 3D World Geometric Invariants (Zero Collisions & Exact Alig
     }
     expect(bestFromRoute).toBeGreaterThanOrEqual(8.0)
     expect(bestFromRoute).toBeLessThanOrEqual(12.5)
+  })
+
+  it('auto-patches road intersections across Port Union and deduplicates overlapping 4-lane split markings so lines never cut across each other', () => {
+    const patches = computeAllRoadIntersectionPatches(PORT_UNION_ROADS)
+    expect(patches.length).toBeGreaterThanOrEqual(40)
+    for (const p of patches) {
+      expect(p.widthM).toBeGreaterThanOrEqual(2)
+      expect(p.lengthM).toBeGreaterThan(1.5)
+      expect(p.lengthM).toBeLessThan(35)
+    }
+    const skipped = computeSkipMarkingsRoadIndices(PORT_UNION_ROADS)
+    expect(skipped.size).toBeGreaterThanOrEqual(2)
   })
 })

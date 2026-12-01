@@ -54,7 +54,7 @@
   }
 
   interface LaneArrow {
-    readonly glyph: string
+    readonly icon: 'straight' | 'right' | 'left' | 'park' | 'uturn'
     readonly active: boolean
     readonly label?: string
   }
@@ -63,40 +63,40 @@
     switch (scene) {
       case 'arterial-right-lane':
         return [
-          { glyph: '↑', active: false },
-          { glyph: '↑', active: true, label: 'Keep Right' },
+          { icon: 'straight', active: false },
+          { icon: 'straight', active: true, label: 'Keep Right' },
         ]
       case 'arterial-lane-change':
         return [
-          { glyph: '↰↑', active: true },
-          { glyph: '↑↱', active: true, label: 'M→S→B · Return Right' },
+          { icon: 'left', active: true },
+          { icon: 'right', active: true, label: 'M·S·B · Return Right' },
         ]
       case 'stop-right-turn':
         return [
-          { glyph: '↑', active: false },
-          { glyph: '↱', active: true, label: 'Stop Behind Bar → Right Lane' },
+          { icon: 'straight', active: false },
+          { icon: 'right', active: true, label: 'Stop Behind Bar · Right Lane' },
         ]
       case 'stop-left-turn':
         return [
-          { glyph: '↰', active: true, label: 'Stop Behind Line → 90° Left' },
-          { glyph: '↑', active: false },
+          { icon: 'left', active: true, label: 'Stop Behind Line · 90° Left' },
+          { icon: 'straight', active: false },
         ]
       case 'left-turn-yield':
         return [
-          { glyph: '↰', active: true, label: 'Yield · Keep Wheels Straight' },
-          { glyph: '↑', active: false },
+          { icon: 'left', active: true, label: 'Yield · Keep Wheels Straight' },
+          { icon: 'straight', active: false },
         ]
       case 'uphill-park':
-        return [{ glyph: '↖ P', active: true, label: 'Uphill · Wheels Left + E-Brake' }]
+        return [{ icon: 'park', active: true, label: 'Uphill · Wheels Left + E-Brake' }]
       case 'parallel-park':
-        return [{ glyph: '↩ P', active: true, label: '45° Reverse · Rear Window Look' }]
+        return [{ icon: 'park', active: true, label: '45° Reverse · Rear Window Look' }]
       case 'three-point-turn':
-        return [{ glyph: '↶ ↷', active: true, label: 'K-Turn · 360° Check' }]
+        return [{ icon: 'uturn', active: true, label: '180° K-Turn · 360° Check' }]
       case 'plaza-park':
       case 'plaza-exit':
-        return [{ glyph: 'P', active: true, label: 'Plaza Bay · 15 km/h Max' }]
+        return [{ icon: 'park', active: true, label: 'Plaza Bay · 15 km/h Max' }]
       default:
-        return [{ glyph: '↑', active: true, label: 'Stay Right · 40 km/h' }]
+        return [{ icon: 'straight', active: true, label: 'Stay Right · 40 km/h' }]
     }
   }
 
@@ -105,56 +105,56 @@
   const laneHint = $derived(laneArrows.find((a) => a.label)?.label ?? bannerCp.laneGuidance)
 </script>
 
-<!-- Authentic Tesla Navigation Turn-by-Turn Card + Integrated Lane Guidance Strip -->
+<!-- Unified Cartographic Navigation Turn-by-Turn Card + Vector Lane Guidance Strip -->
 <div
   data-testid="nav-banner"
-  class={`pointer-events-auto rounded-2xl overflow-hidden backdrop-blur-xl transition-colors duration-200 ${
+  class={`pointer-events-auto rounded-xl overflow-hidden backdrop-blur-xl transition-colors duration-200 ${
     compact ? 'w-[270px] sm:w-[320px] max-w-[calc(100vw-88px)]' : 'w-[252px] sm:w-[310px] max-w-[calc(100vw-72px)]'
   } ${
     isDark
-      ? 'bg-[#1a1f27]/94 text-white border border-white/10 shadow-[0_14px_34px_-8px_rgba(0,0,0,0.6)]'
-      : 'bg-white/95 text-slate-900 border border-slate-900/10 shadow-[0_10px_28px_-6px_rgba(15,23,42,0.16)]'
+      ? 'bg-[#161b23]/94 text-white border border-white/10 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.6)]'
+      : 'bg-white/95 text-slate-900 border border-slate-900/10 shadow-[0_8px_24px_-6px_rgba(15,23,42,0.14)]'
   }`}
 >
   <div class="flex items-center gap-3 px-3.5 py-2.5">
     <div
-      class={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+      class={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
         bannerCp.kind === 'stop-sign'
-          ? 'bg-red-500/15 text-red-500'
+          ? 'bg-red-500/14 text-red-500'
           : isDark
-            ? 'bg-blue-500/20 text-blue-400'
-            : 'bg-blue-600/12 text-blue-600'
+            ? 'bg-blue-500/18 text-blue-400'
+            : 'bg-blue-600/10 text-blue-600'
       }`}
     >
-      <ActiveIcon class="w-5 h-5 stroke-[2.5]" />
+      <ActiveIcon class="w-4.5 h-4.5 stroke-[2.2]" />
     </div>
 
     <div class="min-w-0 flex-1">
       <div class="flex items-baseline gap-2">
         {#if showCountdown}
-          <span class="text-[15px] font-extrabold font-mono-num leading-none tracking-tight whitespace-nowrap shrink-0">
+          <span class="text-[14.5px] font-bold font-mono-num leading-none tracking-tight whitespace-nowrap shrink-0">
             {formatDistance(frame.distanceToNextM)}
           </span>
         {:else if frame.isDwelling}
-          <span class="text-[11px] font-extrabold uppercase tracking-wider text-amber-500 leading-none whitespace-nowrap shrink-0">
+          <span class="text-[10.5px] font-bold uppercase tracking-[0.06em] text-amber-500 leading-none whitespace-nowrap shrink-0">
             HOLD
           </span>
         {/if}
         <span
-          class={`text-[11px] font-semibold truncate ${
+          class={`text-[10.5px] font-semibold truncate ${
             isDark ? 'text-slate-400' : 'text-slate-500'
           }`}
         >
           {bannerCp.street}
         </span>
       </div>
-      <h1 class="text-[13px] sm:text-[14px] font-bold tracking-tight leading-snug line-clamp-2 mt-0.5">
+      <h1 class="text-[13px] sm:text-[13.5px] font-bold tracking-tight leading-snug line-clamp-2 mt-0.5">
         {bannerCp.instruction}
       </h1>
     </div>
   </div>
 
-  <!-- Attached Tesla Lane Guidance Strip (Tap for Ontario Road Markings Studio) -->
+  <!-- Attached Vector Lane Guidance Strip (Tap for Ontario Road Markings Studio) -->
   <button
     type="button"
     data-testid="road-markings-pip"
@@ -163,22 +163,32 @@
     class={`w-full flex items-center justify-between gap-2 px-3.5 py-2 border-t text-left transition cursor-pointer group ${
       isDark
         ? 'bg-white/[0.04] hover:bg-white/[0.08] border-white/8 text-slate-200'
-        : 'bg-slate-900/[0.035] hover:bg-slate-900/[0.06] border-slate-900/6 text-slate-700'
+        : 'bg-slate-900/[0.03] hover:bg-slate-900/[0.06] border-slate-900/6 text-slate-700'
     }`}
   >
     <div class="flex items-center gap-2 min-w-0">
       <div class="flex items-center gap-1 shrink-0">
         {#each laneArrows as lane}
           <span
-            class={`inline-flex items-center justify-center min-w-[20px] h-5 px-1 rounded text-[10.5px] font-extrabold font-mono-num ${
+            class={`inline-flex items-center justify-center w-5 h-5 rounded-md ${
               lane.active
                 ? 'bg-blue-600 text-white shadow-xs'
                 : isDark
-                  ? 'text-white/30'
-                  : 'text-slate-900/30'
+                  ? 'bg-white/6 text-white/30'
+                  : 'bg-slate-900/6 text-slate-900/30'
             }`}
           >
-            {lane.glyph}
+            {#if lane.icon === 'right'}
+              <CornerUpRight class="w-3 h-3 stroke-[2.4]" />
+            {:else if lane.icon === 'left'}
+              <CornerUpLeft class="w-3 h-3 stroke-[2.4]" />
+            {:else if lane.icon === 'park'}
+              <ParkingSquare class="w-3 h-3 stroke-[2.2]" />
+            {:else if lane.icon === 'uturn'}
+              <RotateCcw class="w-3 h-3 stroke-[2.2]" />
+            {:else}
+              <ArrowUp class="w-3 h-3 stroke-[2.4]" />
+            {/if}
           </span>
         {/each}
       </div>
@@ -194,7 +204,7 @@
   {#if frame.dwellLabel}
     <div
       data-testid="dwell-pill"
-      class="flex items-center gap-2 px-3.5 py-1.5 bg-amber-400 text-slate-950 font-extrabold text-[11px]"
+      class="flex items-center gap-2 px-3.5 py-1.5 bg-amber-400 text-slate-950 font-bold text-[11px]"
     >
       <span class="w-2 h-2 rounded-full bg-red-600 animate-ping shrink-0"></span>
       <span class="truncate">{frame.dwellLabel}</span>

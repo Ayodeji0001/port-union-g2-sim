@@ -502,6 +502,7 @@
   <!-- On-Demand Slide-Over Route Steps / Maneuvers / Pass Traps Drawer -->
   <RouteDrawer
     {route}
+    {mapTheme}
     activeCheckpointId={frame.activeCheckpoint.id}
     visitedIds={simState.visitedCheckpoints}
     answeredQuizzes={simState.answeredQuizzes}
@@ -534,6 +535,7 @@
   {#if activeQuizCheckpoint}
     <QuizCard
       checkpoint={activeQuizCheckpoint}
+      {mapTheme}
       readinessPercent={readiness.percent}
       onSubmitAnswer={submitQuizAnswer}
     />
@@ -541,6 +543,7 @@
 
   <ManeuverModal
     activeId={activeManeuverId}
+    {mapTheme}
     onSelect={(id) => (activeManeuverId = id)}
     onClose={() => (activeManeuverId = null)}
   />

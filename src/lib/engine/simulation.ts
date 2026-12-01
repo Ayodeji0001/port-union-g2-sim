@@ -265,15 +265,21 @@ function computeFrameSync(route: G2Route, index: RouteIndex, state: SimMachineSt
   let position = offsetLateral(roadCenterPosition, bearing, lateralOffsetM)
 
   if (activeManeuver) {
-    const maneuverDist = Math.max(
-      0,
-      Math.min(index.totalLengthM, state.distanceM + activeManeuver.forwardOffsetM),
-    )
-    const maneuverBase = sampleRouteAtDistance(index, maneuverDist)
+    // Project maneuver pose strictly along the straight inbound street vector so 180° out-and-back
+    // three-point turns advance cleanly into the road ahead of the reversal vertex (never folding backward!)
+    const originDist =
+      active.kind === 'three-point-turn' ? Math.max(0, state.distanceM - 0.5) : state.distanceM
+    const origin = sampleRouteAtDistance(index, originDist)
+    const forwardAxisBrg = (origin.bearing + 270) % 360
+    const anchorPos =
+      active.kind === 'three-point-turn'
+        ? sampleRouteAtDistance(index, state.distanceM).position
+        : origin.position
+    const fwdPos = offsetLateral(anchorPos, forwardAxisBrg, activeManeuver.forwardOffsetM)
     lateralOffsetM = activeManeuver.lateralOffsetM
     wheelSteerDeg = activeManeuver.wheelSteerDeg
-    finalBearing = (((maneuverBase.bearing + activeManeuver.yawOffsetDeg) % 360) + 360) % 360
-    position = offsetLateral(maneuverBase.position, maneuverBase.bearing, lateralOffsetM)
+    finalBearing = (((origin.bearing + activeManeuver.yawOffsetDeg) % 360) + 360) % 360
+    position = offsetLateral(fwdPos, origin.bearing, lateralOffsetM)
   }
 
   const completedCoords = offsetPathIntoRightLane(route, index, 0, state.distanceM, 18)
@@ -466,9 +472,24 @@ export const SimulationEngineLive = Layer.succeed(SimulationEngine, {
         const { active } = getCheckpointContext(route.checkpoints, state.distanceM)
         const nextDwellDone = new Set(state.dwellCompletedIds)
         nextDwellDone.add(active.id)
-        const isFinal = state.distanceM >= index.totalLengthM - 2
+        // After a true 180° 3-point turn finishes, nudge distanceM just past the reversal vertex so
+        // the car immediately continues along the opposite outbound leg with ZERO jump or snap!
+        let nextDistanceM = state.distanceM
+        if (active.kind === 'three-point-turn') {
+          const rev = index.reversalDists.find((r) => Math.abs(r - state.distanceM) <= 3)
+          if (rev !== undefined) {
+            // Mirror state.distanceM across the reversal vertex (`2 * rev - state.distanceM`) so
+            // the exit point matches the exact physical anchor on the outbound leg, then step +0.12m forward.
+            nextDistanceM = Math.min(
+              index.totalLengthM,
+              Math.max(rev + 0.12, 2 * rev - state.distanceM + 0.12),
+            )
+          }
+        }
+        const isFinal = nextDistanceM >= index.totalLengthM - 2
         return {
           ...state,
+          distanceM: nextDistanceM,
           isDwelling: false,
           dwellRemainingSec: 0,
           dwellCompletedIds: nextDwellDone,
@@ -576,8 +597,11 @@ export const SimulationEngineLive = Layer.succeed(SimulationEngine, {
       const doneBefore = new Set<string>()
       const visited = new Set<string>()
       for (const cp of route.checkpoints) {
-        if (cp.distanceM <= clamped) {
+        // Keep a checkpoint runnable if scrubbed right onto it; only mark strictly earlier checkpoints as done
+        if (cp.distanceM < clamped - 1.5) {
           doneBefore.add(cp.id)
+          visited.add(cp.id)
+        } else if (cp.distanceM <= clamped) {
           visited.add(cp.id)
         }
       }

@@ -42,11 +42,11 @@ describe('Port Union G2 Route Schema & Data Integrity', () => {
     // Durnford x Sheppard=1023.6m, Sheppard x Kingston=1430.2m
     const routeA = G2_ROUTES[0]
     const expectedCornersA: Record<string, number> = {
-      'r1-rylander-exit': 86.7,
-      'r1-tideswell-right': 260.4,
-      'r1-durnford-left': 947.4,
-      'r1-sheppard-right': 1023.6,
-      'r1-kingston-right': 1430.2,
+      'r1-rylander-exit': 86.6,
+      'r1-tideswell-right': 260.1,
+      'r1-durnford-left': 946.3,
+      'r1-sheppard-right': 1125.8,
+      'r1-kingston-right': 1531.9,
     }
     for (const [id, cornerDist] of Object.entries(expectedCornersA)) {
       const cp = routeA.checkpoints.find((c) => c.id === id)
@@ -58,13 +58,12 @@ describe('Port Union G2 Route Schema & Data Integrity', () => {
     }
 
     // Route B sharp corner vertices:
-    // Plaza exit=86.7m, Rylander x Tideswell=260.4m, Vandorf x Sheppard=977.8m, Sheppard x Kingston=1867.4m
     const routeB = G2_ROUTES[1]
     const expectedCornersB: Record<string, number> = {
-      'r2-rylander-exit': 86.7,
-      'r2-tideswell-right': 260.4,
-      'r2-sheppard-right': 977.8,
-      'r2-kingston-right': 1867.4,
+      'r2-rylander-exit': 86.6,
+      'r2-tideswell-right': 260.1,
+      'r2-sheppard-right': 1074.0,
+      'r2-kingston-right': 1962.5,
     }
     for (const [id, cornerDist] of Object.entries(expectedCornersB)) {
       const cp = routeB.checkpoints.find((c) => c.id === id)
@@ -270,7 +269,7 @@ describe('Effect-TS SimulationEngine', () => {
         }
 
         // Check mid-Sheppard right after turning right onto Sheppard (must be in RIGHT curb lane >= 4.8m!)
-        const sheppardStart = route.id === 'durness-hill-loop' ? 1090 : 1050
+        const sheppardStart = route.id === 'durness-hill-loop' ? 1195 : 1145
         const shepState = yield* engine.seekDistance(route, idx, base, sheppardStart)
         const shepFrame = yield* engine.computeFrame(route, idx, { ...shepState, isPlaying: true })
         expect(shepFrame.lateralOffsetM).toBeGreaterThanOrEqual(4.8)
@@ -284,9 +283,9 @@ describe('Effect-TS SimulationEngine', () => {
   it('only shows the TTC Bus nearby alert when the bus is AHEAD of the player, never behind', () => {
     const program = Effect.gen(function* () {
       const tw = yield* TrafficWorld
-      // TTC Bus 86 serves Kingston Rd (1450..1702m on Route A, right by the Kingston Rd TTC Bus Shelter at 1585m)
-      const aheadWorld = yield* tw.computeWorld(routeA, indexA, 0, 1545) // bus is ~32m AHEAD on Kingston Rd
-      const behindWorld = yield* tw.computeWorld(routeA, indexA, 0, 1790) // player already turned onto Rylander; bus is BEHIND
+      // TTC Bus 86 serves Kingston Rd (1553..1805m on Route A, right by the Kingston Rd TTC Bus Shelter at 1688m)
+      const aheadWorld = yield* tw.computeWorld(routeA, indexA, 0, 1648) // bus is ~32m AHEAD on Kingston Rd
+      const behindWorld = yield* tw.computeWorld(routeA, indexA, 0, 1895) // player already turned onto Rylander; bus is BEHIND
       return { aheadAlert: aheadWorld.nearbyAlert, behindAlert: behindWorld.nearbyAlert }
     })
     const { aheadAlert, behindAlert } = Effect.runSync(

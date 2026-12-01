@@ -23,6 +23,7 @@
   let showMistake = $state(true)
 
   const scene = $derived(checkpoint.laneScene)
+  const isDark = $derived(mapTheme !== 'day')
 </script>
 
 {#snippet roadDiagram(sizeClass: string)}
@@ -373,16 +374,30 @@
   <!-- Full Interactive Road Markings Studio Overlay -->
   <div
     data-testid="road-markings-modal"
-    class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/65 backdrop-blur-sm p-2 sm:p-4"
+    class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm p-2 sm:p-4"
   >
-    <div class="w-full max-w-xl rounded-2xl bg-slate-900 text-white border border-slate-700/80 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
-      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-900/95">
+    <div
+      class={`w-full max-w-xl rounded-xl border shadow-2xl overflow-hidden flex flex-col max-h-[90dvh] ${
+        isDark
+          ? 'bg-[#141922] text-slate-100 border-white/10'
+          : 'bg-[#f8fafc] text-slate-900 border-slate-900/12'
+      }`}
+    >
+      <div
+        class={`flex items-center justify-between px-4 py-3 border-b ${
+          isDark ? 'border-white/10 bg-[#19202c]' : 'border-slate-900/10 bg-white'
+        }`}
+      >
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <span class="inline-flex items-center rounded-full bg-emerald-500/20 text-emerald-300 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
+            <span
+              class={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                isDark ? 'bg-emerald-500/20 text-emerald-300' : 'bg-emerald-100 text-emerald-800'
+              }`}
+            >
               Live Road Markings
             </span>
-            <span class="text-[11px] font-mono-num text-slate-400">
+            <span class={`text-[11px] font-mono-num ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
               {frame.speedKmh} / {frame.speedLimitKmh} km/h
             </span>
           </div>
@@ -392,7 +407,11 @@
           type="button"
           onclick={onToggleExpand}
           aria-label="Close road markings view"
-          class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+          class={`p-2 rounded-lg cursor-pointer transition ${
+            isDark
+              ? 'bg-white/10 hover:bg-white/15 text-slate-300'
+              : 'bg-slate-900/5 hover:bg-slate-900/10 text-slate-600'
+          }`}
         >
           <X class="w-4 h-4" />
         </button>
@@ -402,7 +421,7 @@
         {@render roadDiagram('h-52 sm:h-60')}
 
         <div class="flex items-center justify-between gap-2 flex-wrap">
-          <span class="text-xs text-slate-400 font-medium">{checkpoint.street}</span>
+          <span class={`text-xs font-medium ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>{checkpoint.street}</span>
           <div class="flex items-center gap-1.5">
             {#if onSwitchToSatellite && mapTheme !== 'satellite'}
               <button
@@ -422,8 +441,12 @@
               onclick={() => (showMistake = !showMistake)}
               class={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition ${
                 showMistake
-                  ? 'bg-red-500/15 border-red-500/40 text-red-300'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                  ? isDark
+                    ? 'bg-red-500/15 border-red-500/40 text-red-300'
+                    : 'bg-red-50 border-red-300 text-red-700'
+                  : isDark
+                    ? 'bg-white/5 border-white/10 text-slate-300'
+                    : 'bg-white border-slate-900/12 text-slate-700'
               }`}
             >
               <Eye class="w-3.5 h-3.5" />
@@ -433,19 +456,41 @@
         </div>
 
         <div class="grid sm:grid-cols-2 gap-2.5">
-          <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3">
-            <div class="flex items-center gap-1.5 text-emerald-300 text-xs font-bold mb-1">
+          <div
+            class={`rounded-xl border p-3 ${
+              isDark
+                ? 'bg-emerald-500/10 border-emerald-500/30'
+                : 'bg-emerald-50/90 border-emerald-200'
+            }`}
+          >
+            <div
+              class={`flex items-center gap-1.5 text-xs font-bold mb-1 ${
+                isDark ? 'text-emerald-300' : 'text-emerald-800'
+              }`}
+            >
               <CheckCircle2 class="w-3.5 h-3.5 shrink-0" />
               Ideal Lane & Marking Rule
             </div>
-            <p class="text-xs text-slate-200 leading-relaxed">{checkpoint.laneRuleSummary}</p>
+            <p class={`text-xs leading-relaxed ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+              {checkpoint.laneRuleSummary}
+            </p>
           </div>
-          <div class="rounded-xl bg-red-500/10 border border-red-500/30 p-3">
-            <div class="flex items-center gap-1.5 text-red-300 text-xs font-bold mb-1">
+          <div
+            class={`rounded-xl border p-3 ${
+              isDark ? 'bg-red-500/10 border-red-500/30' : 'bg-red-50/90 border-red-200'
+            }`}
+          >
+            <div
+              class={`flex items-center gap-1.5 text-xs font-bold mb-1 ${
+                isDark ? 'text-red-300' : 'text-red-800'
+              }`}
+            >
               <AlertTriangle class="w-3.5 h-3.5 shrink-0" />
               Common Port Union Mistake
             </div>
-            <p class="text-xs text-slate-200 leading-relaxed">{checkpoint.laneMistakeNote}</p>
+            <p class={`text-xs leading-relaxed ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+              {checkpoint.laneMistakeNote}
+            </p>
           </div>
         </div>
       </div>
@@ -457,19 +502,35 @@
     type="button"
     data-testid="road-markings-pip"
     onclick={onToggleExpand}
-    class="group text-left w-44 sm:w-56 rounded-2xl bg-slate-900/90 backdrop-blur-md border border-slate-700/80 shadow-xl p-2 hover:border-emerald-400/70 transition cursor-pointer"
+    class={`group text-left w-44 sm:w-56 rounded-xl backdrop-blur-md border shadow-[0_8px_24px_rgba(15,23,42,0.14)] p-2 transition cursor-pointer ${
+      isDark
+        ? 'bg-[#141922]/94 border-white/10 hover:border-emerald-400/60 text-slate-100'
+        : 'bg-[#f8fafc]/95 border-slate-900/12 hover:border-emerald-600/60 text-slate-800'
+    }`}
   >
     <div class="flex items-center justify-between mb-1.5 px-0.5">
-      <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+      <span
+        class={`text-[10px] font-bold uppercase tracking-wider ${
+          isDark ? 'text-emerald-300' : 'text-emerald-700'
+        }`}
+      >
         Lane Markings
       </span>
-      <span class="inline-flex items-center gap-1 text-[10px] text-slate-400 group-hover:text-white">
+      <span
+        class={`inline-flex items-center gap-1 text-[10px] ${
+          isDark ? 'text-slate-400 group-hover:text-white' : 'text-slate-500 group-hover:text-slate-900'
+        }`}
+      >
         Expand
         <Maximize2 class="w-3 h-3" />
       </span>
     </div>
     {@render roadDiagram('h-24 sm:h-28')}
-    <p class="mt-1.5 px-0.5 text-[10.5px] leading-snug text-slate-200 line-clamp-2 font-medium">
+    <p
+      class={`mt-1.5 px-0.5 text-[10.5px] leading-snug line-clamp-2 font-medium ${
+        isDark ? 'text-slate-200' : 'text-slate-700'
+      }`}
+    >
       {checkpoint.laneGuidance}
     </p>
   </button>

@@ -59,18 +59,23 @@ describe('Real-world Ontario G2 Parallel Park & Three-Point Turn Choreography', 
     }
   })
 
-  it('executes a full Ontario 180° Three-Point Turn with exact RIGHT -> LEFT -> RIGHT -> LEFT signals, D/R shifts, and ZERO curb touches', () => {
-    const curbStop = evaluateThreePointTurnPose(0.05)
-    const point1 = evaluateThreePointTurnPose(0.22)
-    const point2 = evaluateThreePointTurnPose(0.43)
-    const point3 = evaluateThreePointTurnPose(0.62)
-    const completed180 = evaluateThreePointTurnPose(0.7)
-    const rejoinEnd = evaluateThreePointTurnPose(1)
+  it('executes ONE pure Ontario 180° Three-Point Turn with exact RIGHT -> LEFT -> RIGHT -> LEFT signals, D/R shifts, ZERO curb touches, and exits straight in opposite direction', () => {
+    const curbStop = evaluateThreePointTurnPose(0.08)
+    const signalLeftWait = evaluateThreePointTurnPose(0.16)
+    const point1 = evaluateThreePointTurnPose(0.3)
+    const point2 = evaluateThreePointTurnPose(0.6)
+    const point3 = evaluateThreePointTurnPose(0.84)
+    const exitOpposite = evaluateThreePointTurnPose(1)
 
     // Step 0: Stopped at right curb with RIGHT signal
     expect(curbStop.lateralOffsetM).toBeCloseTo(3.18, 2)
     expect(curbStop.speedKmh).toBe(0)
     expect(curbStop.signal).toBe('right')
+
+    // Step 1a: Signal LEFT while still stopped before rolling
+    expect(signalLeftWait.speedKmh).toBe(0)
+    expect(signalLeftWait.signal).toBe('left')
+    expect(signalLeftWait.wheelSteerDeg).toBeLessThan(-30)
 
     // Point 1: Forward full-lock LEFT across road with LEFT signal
     expect(point1.gear).toBe('D')
@@ -87,15 +92,11 @@ describe('Real-world Ontario G2 Parallel Park & Three-Point Turn Choreography', 
     expect(point3.gear).toBe('D')
     expect(point3.signal).toBe('left')
 
-    // Completed 180° squarely in opposite lane (-2.15m)
-    expect(completed180.yawOffsetDeg).toBe(-180)
-    expect(completed180.lateralOffsetM).toBeCloseTo(-2.15, 2)
-    expect(completed180.signal).toBe('none')
-
-    // Rejoins route seamlessly at (s=0, lat=+2.15m, yaw=-360° ≡ 0°)
-    expect(rejoinEnd.forwardOffsetM).toBeCloseTo(0, 2)
-    expect(rejoinEnd.lateralOffsetM).toBeCloseTo(2.15, 2)
-    expect(Math.abs(rejoinEnd.yawOffsetDeg % 360)).toBeLessThan(0.01)
+    // Exits squarely at 180° opposite in new right-hand lane (-2.15m relative to inbound = +2.15m outbound!)
+    expect(exitOpposite.forwardOffsetM).toBeCloseTo(0, 2)
+    expect(exitOpposite.lateralOffsetM).toBeCloseTo(-2.15, 2)
+    expect(exitOpposite.yawOffsetDeg).toBe(-180)
+    expect(exitOpposite.signal).toBe('none')
 
     // Continuous 200-step curb safety sweep: NEVER touches left (-4.30m) OR right (+4.30m) curb!
     for (let i = 0; i <= 200; i++) {
