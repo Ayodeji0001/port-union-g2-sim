@@ -398,18 +398,29 @@ function computeFrameSync(route: G2Route, index: RouteIndex, state: SimMachineSt
       dwellLabel = activeManeuver.stepLabel
     } else {
       const secs = Math.max(1, Math.ceil(state.dwellRemainingSec))
-      switch (active.kind) {
-        case 'stop-sign':
-          dwellLabel = `Full 3-Sec Stop Behind Line · ${secs}s`
-          break
-        case 'uphill-park':
-          dwellLabel = `Uphill Park · Wheels LEFT + E-Brake (${secs}s)`
-          break
-        case 'arrive-park':
-          dwellLabel = 'Final Plaza Park · Shift P + E-Brake'
-          break
-        default:
-          dwellLabel = `Examiner Check · ${secs}s`
+      if (active.id.endsWith('tideswell-right')) {
+        dwellLabel = `All-Way Stop · Full 3s Hold (${secs}s)`
+      } else if (active.id.endsWith('kingston-right')) {
+        dwellLabel =
+          state.dwellRemainingSec <= 0.7
+            ? 'Green Light · Check Blind Spot & Turn Right'
+            : `Red Light · Hold Behind Line (${secs}s)`
+      } else if (active.laneScene === 'left-turn-yield') {
+        dwellLabel = `Yield Left · Wheels Straight (${secs}s)`
+      } else {
+        switch (active.kind) {
+          case 'stop-sign':
+            dwellLabel = `Full 3-Sec Stop Behind Line · ${secs}s`
+            break
+          case 'uphill-park':
+            dwellLabel = `Uphill Park · Wheels LEFT + E-Brake (${secs}s)`
+            break
+          case 'arrive-park':
+            dwellLabel = 'Final Plaza Park · Shift P + E-Brake'
+            break
+          default:
+            dwellLabel = `Examiner Check · ${secs}s`
+        }
       }
     }
   }

@@ -76,7 +76,8 @@ export function evaluateScenarioCue(
     }
   }
 
-  if (world.nearbyAlert) {
+  const rylReturnDist = isRouteA ? 1833 : 2264
+  if (world.nearbyAlert && d < rylReturnDist - 42) {
     const isStopped = world.nearbyAlert.toLowerCase().includes('slow')
     return {
       id: 'hazard-ttc-bus',
@@ -149,7 +150,6 @@ export function evaluateScenarioCue(
   }
 
   // 3. Speed-Drop Trap: 60 km/h Kingston Rd -> 40 km/h Rylander Blvd
-  const rylReturnDist = isRouteA ? 1833 : 2264
   if (d >= rylReturnDist - 68 && d <= rylReturnDist + 48) {
     return {
       id: 'trap-speed-drop',
@@ -186,13 +186,18 @@ export function evaluateScenarioCue(
   }
 
   if (bannerCp.id.endsWith('tideswell-right')) {
+    const secs = frame.isDwelling ? Math.max(1, Math.ceil(frame.dwellRemainingSec)) : 3
     return {
       id: 'sign-all-way-stop',
       icon: 'all-way',
       tone: 'danger',
-      signLabel: 'ALL WAY',
-      headline: '4-Way Stop · Hold 3s Behind White Bar',
-      action: 'First to stop goes first · Check right blind spot & turn tight into right lane',
+      signLabel: frame.isDwelling ? `ALL WAY · ${secs}s` : 'ALL WAY',
+      headline: frame.isDwelling
+        ? `All-Way Stop · Wait ${secs}s · Cross Traffic Clearing`
+        : 'All-Way Stop Ahead · Full 3-Sec Stop Behind Bar',
+      action: frame.isDwelling
+        ? 'Yield to earlier cross-traffic SUV · Confirm yielding car stops, then turn right'
+        : 'First to stop goes first · Check right blind spot & turn tight into right lane',
     }
   }
 
