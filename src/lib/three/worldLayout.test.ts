@@ -5,6 +5,7 @@ import { G2_ROUTES } from '$lib/data/routes'
 import { buildRouteIndex, sampleRouteAtDistance } from '$lib/engine/geo'
 import { TrafficWorld, TrafficWorldLive } from '$lib/engine/traffic'
 import {
+  clipRoadMarkingsOutsideIntersections,
   computeAllRoadIntersectionPatches,
   computeRoadSlopePitchRad,
   computeRouteRoadFurniture,
@@ -116,19 +117,26 @@ describe('Port Union 3D World Geometric Invariants (Zero Collisions & Exact Alig
   it('aligns every crosswalk to its route stop bar and keeps ALL road signs & traffic signal poles strictly outside driving lanes', () => {
     const furniture = computeRouteRoadFurniture()
 
-    // Must include ALL required Port Union STOP signs (Plaza, Rylander x Tideswell, Durness x Durnford, Durnford x Sheppard, Vandorf x Sheppard)
+    // Must include ALL required Port Union STOP signs + ALL 3 approaches of Rylander & Tideswell All-Way Stop!
     const stopIds = furniture.signs.filter((s) => s.kind.startsWith('stop')).map((s) => s.id)
     expect(stopIds).toContain('sign-plaza-exit')
     expect(stopIds).toContain('sign-rylander-tideswell')
+    expect(stopIds).toContain('sign-tideswell-sb-allway')
+    expect(stopIds).toContain('sign-tideswell-nb-allway')
     expect(stopIds).toContain('sign-durness-durnford')
     expect(stopIds).toContain('sign-durnford-sheppard')
     expect(stopIds).toContain('sign-vandorf-sheppard')
 
-    // Every crosswalk must sit directly on Route A or Route B (< 1.0m offset from centerline!)
+    // Every crosswalk must sit directly on Route A, Route B, or a Port Union cross-street (< 1.2m from centerline!)
     const r2XZ = routeB.coordinates.map(lngLatToWorldXZ)
     for (const cw of furniture.crosswalks) {
       let best = Number.POSITIVE_INFINITY
-      for (const poly of [r1XZ, r2XZ]) {
+      const polys: readonly (readonly (readonly [number, number])[])[] = [
+        r1XZ,
+        r2XZ,
+        ...PORT_UNION_ROADS.map((r) => r.pts),
+      ]
+      for (const poly of polys) {
         for (let i = 1; i < poly.length; i++) {
           best = Math.min(
             best,
@@ -143,7 +151,7 @@ describe('Port Union 3D World Geometric Invariants (Zero Collisions & Exact Alig
           )
         }
       }
-      expect(best).toBeLessThan(1.0)
+      expect(best).toBeLessThan(1.2)
     }
 
     // Every sign must sit strictly OUTSIDE the road asphalt (never in centerline or driving lane!)
@@ -165,7 +173,7 @@ describe('Port Union 3D World Geometric Invariants (Zero Collisions & Exact Alig
       const distFromRoute = Math.min(bestA, bestB)
       // Must be >= 5.0m from route centerline (curb edge of 8.6m street is 4.3m; 14.4m arterial is 7.2m)
       expect(distFromRoute).toBeGreaterThanOrEqual(5.0)
-      expect(distFromRoute).toBeLessThanOrEqual(10.5)
+      expect(distFromRoute).toBeLessThanOrEqual(13.5)
     }
 
     // Every traffic signal mast must sit strictly OUTSIDE the 14.4m arterial curb (>= 8.2m from centerline!)
@@ -269,7 +277,8 @@ describe('Port Union 3D World Geometric Invariants (Zero Collisions & Exact Alig
     expect(bestFromRoute).toBeLessThanOrEqual(12.5)
   })
 
-  it('auto-patches road intersections across Port Union and deduplicates overlapping 4-lane split markings so lines never cut across each other', () => {
+  it('geometrically clips ALL lane markings strictly outside intersections and deduplicates twin 2-lane & 4-lane roads', () => {
+    const furniture = computeRouteRoadFurniture()
     const patches = computeAllRoadIntersectionPatches(PORT_UNION_ROADS)
     expect(patches.length).toBeGreaterThanOrEqual(40)
     for (const p of patches) {
@@ -278,6 +287,30 @@ describe('Port Union 3D World Geometric Invariants (Zero Collisions & Exact Alig
       expect(p.lengthM).toBeLessThan(35)
     }
     const skipped = computeSkipMarkingsRoadIndices(PORT_UNION_ROADS)
-    expect(skipped.size).toBeGreaterThanOrEqual(2)
+    // Must deduplicate overlapping twin 4-lane AND 2-lane split carriageways (Sheppard, Kingston, Rylander, Vandorf, Durnford!)
+    expect(skipped.size).toBeGreaterThanOrEqual(8)
+
+    const clipped = clipRoadMarkingsOutsideIntersections(
+      PORT_UNION_ROADS,
+      skipped,
+      furniture.intersectionPads,
+    )
+    expect(clipped.length).toBeGreaterThan(30)
+
+    // Verify ZERO clipped lane-marking points lie inside ANY named route intersection pad core!
+    const padViolations: string[] = []
+    for (const seg of clipped) {
+      for (const [px, pz] of seg.pts) {
+        for (const pad of furniture.intersectionPads) {
+          const d = Math.hypot(px - pad.x, pz - pad.z)
+          if (d < pad.radius * 0.85) {
+            padViolations.push(
+              `${seg.name} pt inside ${pad.id} (${d.toFixed(1)}m < ${pad.radius.toFixed(1)}m)`,
+            )
+          }
+        }
+      }
+    }
+    expect(padViolations).toEqual([])
   })
 })

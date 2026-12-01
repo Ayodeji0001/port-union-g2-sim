@@ -14,18 +14,18 @@ interface ObbBox {
   readonly widthM: number
 }
 
-function vehicleDimensions(kind: TrafficVehicleKind): readonly [number, number] {
+function vehicleDimensions(kind: TrafficVehicleKind, id = ''): readonly [number, number] {
+  if (kind === 'ttc-bus') return [11.6, 2.55]
+  if (kind === 'cyclist') return [1.8, 0.65]
+  // Delivery van rendered in worldEngine.ts for ids containing 'oncoming-2' is 5.95m x 2.12m!
+  if (id.includes('oncoming-2')) return [5.95, 2.12]
   switch (kind) {
-    case 'ttc-bus':
-      return [11.2, 2.5]
-    case 'cyclist':
-      return [1.8, 0.65]
     case 'suv':
-      return [4.4, 1.8]
+      return [4.4, 1.82]
     case 'hatchback':
-      return [4.05, 1.72]
+      return [4.05, 1.74]
     default:
-      return [4.35, 1.76]
+      return [4.35, 1.78]
   }
 }
 
@@ -72,7 +72,7 @@ describe('Real-Time 20 Hz Traffic & Collision Frame Auditor (Route A + Route B)'
   const runtime = ManagedRuntime.make(Layer.mergeAll(SimulationEngineLive, TrafficWorldLive))
 
   for (const route of G2_ROUTES) {
-    it(`runs ${route.id} at 20 Hz start-to-finish with ZERO player-traffic collisions, ZERO traffic-traffic collisions, and ZERO mid-road teleports`, () => {
+    it(`runs ${route.id} at 20 Hz start-to-finish with ZERO player-traffic collisions, ZERO traffic-traffic collisions, ZERO visible disappearances/pop-ins/teleports, and verified 3s All-Way Stop interaction`, () => {
       const idx = buildRouteIndex(route.coordinates)
       let state = runtime.runSync(
         Effect.gen(function* () {
@@ -85,10 +85,15 @@ describe('Real-Time 20 Hz Traffic & Collision Frame Auditor (Route A + Route B)'
       let elapsed = 0
       const playerCollisions: string[] = []
       const trafficCollisions: string[] = []
-      const midRoadTeleports: string[] = []
+      const visibleTeleports: string[] = []
+      const visibleDisappearances: string[] = []
+      const visiblePopIns: string[] = []
       const prevActorPos = new Map<string, readonly [number, number]>()
+      const stopHoldDurations = new Map<string, number>()
+      let sawAllWayYieldingCarStopped = false
+      let sawAllWayCrossCarMoving = false
 
-      for (let step = 0; step < 9000 && !state.completed; step++) {
+      for (let step = 0; step < 9500 && !state.completed; step++) {
         elapsed += dt
         const frame = runtime.runSync(
           Effect.gen(function* () {
@@ -99,12 +104,24 @@ describe('Real-Time 20 Hz Traffic & Collision Frame Auditor (Route A + Route B)'
         const world = runtime.runSync(
           Effect.gen(function* () {
             const tw = yield* TrafficWorld
-            return yield* tw.computeWorld(route, idx, elapsed, state.distanceM)
+            return yield* tw.computeWorld(route, idx, elapsed, state.distanceM, {
+              isDwelling: state.isDwelling,
+              dwellRemainingSec: state.dwellRemainingSec,
+              dwellCompletedIds: state.dwellCompletedIds,
+            })
           }),
         )
 
+        if (frame.isDwelling && frame.activeCheckpoint.kind === 'stop-sign') {
+          expect(frame.speedKmh).toBe(0)
+          expect(frame.isBraking).toBe(true)
+          stopHoldDurations.set(
+            frame.activeCheckpoint.id,
+            (stopHoldDurations.get(frame.activeCheckpoint.id) ?? 0) + dt,
+          )
+        }
+
         const [px, pz] = lngLatToWorldXZ(frame.position)
-        // During 3-point turn dwell the player car sweeps sideways across the road, so use conservative bounding radius
         const isThreePointDwell =
           frame.isDwelling && frame.activeCheckpoint.kind === 'three-point-turn'
         const playerBox: ObbBox = {
@@ -121,7 +138,7 @@ describe('Real-Time 20 Hz Traffic & Collision Frame Auditor (Route A + Route B)'
         for (const actor of world.traffic) {
           seenThisFrame.add(actor.id)
           const [ax, az] = lngLatToWorldXZ(actor.position)
-          const [len, wid] = vehicleDimensions(actor.kind)
+          const [len, wid] = vehicleDimensions(actor.kind, actor.id)
           const box: ObbBox = {
             x: ax,
             z: az,
@@ -131,7 +148,28 @@ describe('Real-Time 20 Hz Traffic & Collision Frame Auditor (Route A + Route B)'
           }
           actorBoxes.push({ id: actor.id, box, isParked: actor.isParked })
 
-          // 1. Player vs Traffic OBB collision check
+          const distToPlayer = Math.hypot(ax - px, az - pz)
+
+          // Verify real All-Way Stop cross-traffic interaction at Rylander & Tideswell!
+          if (
+            actor.id === 'tideswell-allway-cross-1' &&
+            frame.activeCheckpoint.id.endsWith('tideswell-right') &&
+            frame.isDwelling &&
+            actor.speedKmh > 5
+          ) {
+            sawAllWayCrossCarMoving = true
+          }
+          if (
+            actor.id === 'tideswell-allway-yield-2' &&
+            frame.distanceM >= 244 &&
+            frame.distanceM <= 268 &&
+            actor.speedKmh === 0 &&
+            actor.isBraking
+          ) {
+            sawAllWayYieldingCarStopped = true
+          }
+
+          // 1. Player vs Traffic OBB collision check (with actual 3D rendered dimensions!)
           if (obbsOverlap(playerBox, box, 0.1)) {
             if (playerCollisions.length < 10) {
               playerCollisions.push(
@@ -140,33 +178,48 @@ describe('Real-Time 20 Hz Traffic & Collision Frame Auditor (Route A + Route B)'
             }
           }
 
-          // 2. Mid-road teleport check on consecutive frames (clean corridor wrap is >75m from end back to start)
+          // 2. ZERO visible teleports & ZERO visible pop-ins within 155m of the player!
           const prev = prevActorPos.get(actor.id)
           if (prev && !actor.isParked) {
+            const prevDistToPlayer = Math.hypot(prev[0] - px, prev[1] - pz)
             const jumpM = Math.hypot(ax - prev[0], az - prev[1])
-            if (jumpM > 3.5 && jumpM < 75) {
-              if (midRoadTeleports.length < 10) {
-                midRoadTeleports.push(
-                  `t=${elapsed.toFixed(2)}s actor=${actor.id} jumped ${jumpM.toFixed(1)}m at d=${frame.distanceM.toFixed(1)}m`,
+            if (jumpM > 2.5 && (distToPlayer < 155 || prevDistToPlayer < 155)) {
+              if (visibleTeleports.length < 10) {
+                visibleTeleports.push(
+                  `t=${elapsed.toFixed(2)}s actor=${actor.id} jumped ${jumpM.toFixed(1)}m at ${Math.min(distToPlayer, prevDistToPlayer).toFixed(1)}m from player`,
                 )
               }
+            }
+          } else if (!prev && step > 0 && !actor.isParked && distToPlayer < 155) {
+            if (visiblePopIns.length < 10) {
+              visiblePopIns.push(
+                `t=${elapsed.toFixed(2)}s actor=${actor.id} popped in ${distToPlayer.toFixed(1)}m from player`,
+              )
             }
           }
           prevActorPos.set(actor.id, [ax, az])
         }
 
-        // Prune exited actors so clean corridor exits aren't compared across gaps
-        for (const id of prevActorPos.keys()) {
-          if (!seenThisFrame.has(id)) prevActorPos.delete(id)
+        // 3. ZERO visible disappearances within 155m of the player!
+        for (const [id, prevPos] of [...prevActorPos.entries()]) {
+          if (!seenThisFrame.has(id)) {
+            const prevDistToPlayer = Math.hypot(prevPos[0] - px, prevPos[1] - pz)
+            if (prevDistToPlayer < 155 && visibleDisappearances.length < 10) {
+              visibleDisappearances.push(
+                `t=${elapsed.toFixed(2)}s actor=${id} vanished ${prevDistToPlayer.toFixed(1)}m from player`,
+              )
+            }
+            prevActorPos.delete(id)
+          }
         }
 
-        // 3. Traffic vs Traffic OBB collision check
+        // 4. Traffic vs Traffic OBB collision check (ALL moving + parked vehicles!)
         for (let i = 0; i < actorBoxes.length; i++) {
           for (let j = i + 1; j < actorBoxes.length; j++) {
             if (obbsOverlap(actorBoxes[i].box, actorBoxes[j].box, 0.1)) {
               if (trafficCollisions.length < 10) {
                 trafficCollisions.push(
-                  `t=${elapsed.toFixed(2)}s ${actorBoxes[i].id} <-> ${actorBoxes[j].id}`,
+                  `t=${elapsed.toFixed(2)}s d=${frame.distanceM.toFixed(1)}m ${actorBoxes[i].id} <-> ${actorBoxes[j].id}`,
                 )
               }
             }
@@ -181,10 +234,21 @@ describe('Real-Time 20 Hz Traffic & Collision Frame Auditor (Route A + Route B)'
         )
       }
 
+      // Every stop-sign / all-way stop checkpoint MUST hold a full >= 2.95s (3.0s) stop!
+      const stopSignCps = route.checkpoints.filter((c) => c.kind === 'stop-sign')
+      expect(stopSignCps.length).toBeGreaterThanOrEqual(3)
+      for (const cp of stopSignCps) {
+        expect(stopHoldDurations.get(cp.id) ?? 0).toBeGreaterThanOrEqual(2.95)
+      }
+      expect(sawAllWayCrossCarMoving).toBe(true)
+      expect(sawAllWayYieldingCarStopped).toBe(true)
+
       expect(state.completed).toBe(true)
       expect(playerCollisions).toEqual([])
       expect(trafficCollisions).toEqual([])
-      expect(midRoadTeleports).toEqual([])
+      expect(visibleTeleports).toEqual([])
+      expect(visibleDisappearances).toEqual([])
+      expect(visiblePopIns).toEqual([])
     })
 
     it(`runs ${route.id} at 20 Hz with ZERO player teleports/skip-backs, ZERO dwell snaps, and exact front-bumper stop alignment behind every white stop bar`, () => {

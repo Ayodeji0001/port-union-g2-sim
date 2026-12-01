@@ -93,7 +93,7 @@ const RAW_ROUTES = [
           'Hold 3 full seconds BEHIND the painted white stop bar, check right blind spot for cyclists, and hug the right curb lane around the turn.',
         laneMistakeNote:
           'Swinging wide toward the yellow centerline on a right turn triggers a lane error.',
-        kind: 'turn-right',
+        kind: 'stop-sign',
         speedLimitKmh: 40,
         idealSpeedKmh: 40,
         signal: 'right',
@@ -278,11 +278,11 @@ const RAW_ROUTES = [
           'Stop behind white bar, wait for a safe gap in 60 km/h traffic, turn directly into the RIGHTMOST curb lane, then accelerate briskly up to 60 km/h.',
         laneMistakeNote:
           'Drifting into the left lane on your right turn or crawling at 45 km/h loses points.',
-        kind: 'turn-right',
+        kind: 'stop-sign',
         speedLimitKmh: 60,
         idealSpeedKmh: 60,
         signal: 'right',
-        dwellSeconds: 2.5,
+        dwellSeconds: 3,
         dwellGear: 'D',
         examinerChecks: [
           'Full stop behind stop line; check left for fast 60 km/h traffic',
@@ -347,7 +347,7 @@ const RAW_ROUTES = [
         speedLimitKmh: 60,
         idealSpeedKmh: 60,
         signal: 'right',
-        dwellSeconds: 2.5,
+        dwellSeconds: 3,
         dwellGear: 'D',
         examinerChecks: [
           'Check traffic light & pedestrians at Sheppard / Port Union / Kingston',
@@ -405,7 +405,7 @@ const RAW_ROUTES = [
       },
       {
         id: 'r1-plaza-enter',
-        distanceM: 2184,
+        distanceM: 2166,
         instruction: 'Yield & Turn Left into 91 Rylander Plaza',
         street: 'Village of Abbey Lane Plaza Entrance',
         laneGuidance: 'Keep Wheels STRAIGHT While Waiting · 15 km/h Lot',
@@ -418,6 +418,8 @@ const RAW_ROUTES = [
         speedLimitKmh: 15,
         idealSpeedKmh: 15,
         signal: 'left',
+        dwellSeconds: 2.5,
+        dwellGear: 'D',
         examinerChecks: [
           'Signal left early and keep front wheels STRAIGHT while yielding',
           'Yield to oncoming Rylander cars & sidewalk pedestrians',
@@ -523,7 +525,7 @@ const RAW_ROUTES = [
         laneRuleSummary:
           'Hold 3 seconds behind the painted white stop bar, check right blind spot, and stay tight in the right lane.',
         laneMistakeNote: 'Swinging wide across the yellow centerline on a right turn.',
-        kind: 'turn-right',
+        kind: 'stop-sign',
         speedLimitKmh: 40,
         idealSpeedKmh: 40,
         signal: 'right',
@@ -656,7 +658,7 @@ const RAW_ROUTES = [
         laneRuleSummary:
           'Full stop at Vandorf & Sheppard. Wait for clear gap, turn cleanly into rightmost lane, then accelerate briskly to 60 km/h.',
         laneMistakeNote: 'Turning wide into the left lane or failing to reach 60 km/h.',
-        kind: 'turn-right',
+        kind: 'stop-sign',
         speedLimitKmh: 60,
         idealSpeedKmh: 60,
         signal: 'right',
@@ -722,7 +724,7 @@ const RAW_ROUTES = [
         speedLimitKmh: 60,
         idealSpeedKmh: 60,
         signal: 'right',
-        dwellSeconds: 2.5,
+        dwellSeconds: 3,
         dwellGear: 'D',
         examinerChecks: [
           'Check signal light & crosswalk pedestrians',
@@ -777,7 +779,7 @@ const RAW_ROUTES = [
       },
       {
         id: 'r2-plaza-enter',
-        distanceM: 2615,
+        distanceM: 2596,
         instruction: 'Yield & Turn Left into 91 Rylander Plaza',
         street: 'Village of Abbey Lane Plaza',
         laneGuidance: 'Keep Wheels STRAIGHT While Yielding · 15 km/h',
@@ -789,6 +791,8 @@ const RAW_ROUTES = [
         speedLimitKmh: 15,
         idealSpeedKmh: 15,
         signal: 'left',
+        dwellSeconds: 2.5,
+        dwellGear: 'D',
         examinerChecks: [
           'Wheels straight while waiting to turn left',
           'Yield to oncoming vehicles & crosswalk pedestrians',

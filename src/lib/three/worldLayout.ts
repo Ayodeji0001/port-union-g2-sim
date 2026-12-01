@@ -538,9 +538,10 @@ export function computeAllRoadIntersectionPatches(
 }
 
 /**
- * Detect redundant shallow-angle overlapping OSM split-carriageway roads (e.g., duplicate Sheppard/Kingston
- * divided-boulevard ribbons) whose asphalt should still render, but whose overlapping second set of
- * double-yellow centerlines should be skipped so lane stripes never form an X across the roadway!
+ * Detect redundant shallow-angle overlapping OSM split-carriageway roads (both 4-lane divided arterials
+ * like Sheppard Ave E / Kingston Rd / Port Union Rd AND 2-lane twin split sections like Rylander Blvd,
+ * Vandorf St, and Durnford Rd) whose asphalt should still render, but whose overlapping second set of
+ * lane lines should be skipped so lane stripes NEVER form an X or double-line tangle across the road!
  */
 export function computeSkipMarkingsRoadIndices(
   roads: readonly WorldRoad[] = PORT_UNION_ROADS,
@@ -555,44 +556,291 @@ export function computeSkipMarkingsRoadIndices(
   }
   const lengths = roads.map(roadLen)
 
+  function samplePolylineFrac(
+    pts: readonly (readonly [number, number])[],
+    frac: number,
+  ): { x: number; z: number; ux: number; uz: number } {
+    const segLens: number[] = []
+    let total = 0
+    for (let k = 1; k < pts.length; k++) {
+      const l = Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1])
+      segLens.push(l)
+      total += l
+    }
+    const target = total * frac
+    let acc = 0
+    for (let k = 0; k < segLens.length; k++) {
+      const l = segLens[k]
+      if (acc + l >= target || k === segLens.length - 1) {
+        const t = l > 1e-4 ? Math.max(0, Math.min(1, (target - acc) / l)) : 0
+        const p0 = pts[k]
+        const p1 = pts[k + 1]
+        const denom = l || 1
+        return {
+          x: p0[0] + (p1[0] - p0[0]) * t,
+          z: p0[1] + (p1[1] - p0[1]) * t,
+          ux: (p1[0] - p0[0]) / denom,
+          uz: (p1[1] - p0[1]) / denom,
+        }
+      }
+      acc += l
+    }
+    return { x: pts[0][0], z: pts[0][1], ux: 1, uz: 0 }
+  }
+
   for (let i = 0; i < roads.length; i++) {
     const rA = roads[i]
-    if (rA.lanes < 4 || rA.pts.length < 2) continue
-    const midIdx = Math.floor(rA.pts.length / 2)
-    const p0 = rA.pts[Math.max(0, midIdx - 1)]
-    const p1 = rA.pts[midIdx]
-    const mx = (p0[0] + p1[0]) / 2
-    const mz = (p0[1] + p1[1]) / 2
-    const lA = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1
-    const uxA = (p1[0] - p0[0]) / lA
-    const uzA = (p1[1] - p0[1]) / lA
+    if (rA.pts.length < 2) continue
+    const probes = [0.28, 0.5, 0.72].map((f) => samplePolylineFrac(rA.pts, f))
 
     for (let j = 0; j < roads.length; j++) {
       if (i === j || skip.has(j)) continue
       const rB = roads[j]
-      if (rB.lanes < 4 || rB.name !== rA.name) continue
+      if (!rA.name || rB.name !== rA.name) continue
       // Keep the longer (or lower-index on tie) primary carriageway markings; skip the shorter overlapping twin!
       if (lengths[j] < lengths[i] - 0.5 || (Math.abs(lengths[j] - lengths[i]) <= 0.5 && j > i)) {
         continue
       }
-      for (let sb = 1; sb < rB.pts.length; sb++) {
-        const b0 = rB.pts[sb - 1]
-        const b1 = rB.pts[sb]
-        const d = distPointToSegmentXZ(mx, mz, b0[0], b0[1], b1[0], b1[1])
-        if (d < rA.width * 0.72) {
-          const lB = Math.hypot(b1[0] - b0[0], b1[1] - b0[1]) || 1
-          const dot = Math.abs((uxA * (b1[0] - b0[0]) + uzA * (b1[1] - b0[1])) / lB)
-          if (dot > Math.cos((32 * Math.PI) / 180)) {
-            skip.add(i)
-            break
+      const maxSep = Math.max(rA.width, rB.width) * 0.96
+      let matchedProbes = 0
+      for (const pr of probes) {
+        for (let sb = 1; sb < rB.pts.length; sb++) {
+          const b0 = rB.pts[sb - 1]
+          const b1 = rB.pts[sb]
+          const d = distPointToSegmentXZ(pr.x, pr.z, b0[0], b0[1], b1[0], b1[1])
+          if (d < maxSep) {
+            const lB = Math.hypot(b1[0] - b0[0], b1[1] - b0[1]) || 1
+            const dot = Math.abs((pr.ux * (b1[0] - b0[0]) + pr.uz * (b1[1] - b0[1])) / lB)
+            if (dot > Math.cos((36 * Math.PI) / 180)) {
+              matchedProbes++
+              break
+            }
           }
         }
       }
-      if (skip.has(i)) break
+      if (matchedProbes >= 2) {
+        skip.add(i)
+        break
+      }
     }
   }
 
   return skip
+}
+
+export interface ClippedRoadMarkingRibbon {
+  readonly roadIndex: number
+  readonly name: string
+  readonly width: number
+  readonly lanes: number
+  readonly pts: readonly (readonly [number, number])[]
+}
+
+/**
+ * Geometrically clip every road's lane-marking polyline strictly OUTSIDE every intersection box
+ * across all 80 Port Union streets + Plaza Driveway + route intersection pads.
+ * Because NO marking triangles are generated inside intersection boxes, yellow centerlines and
+ * white lane dashes CANNOT cross each other or z-fight through asphalt at any camera distance!
+ */
+export function clipRoadMarkingsOutsideIntersections(
+  roads: readonly WorldRoad[] = PORT_UNION_ROADS,
+  skipIndices: ReadonlySet<number> = computeSkipMarkingsRoadIndices(roads),
+  intersectionPads: readonly IntersectionPadPlacement[] = [],
+): readonly ClippedRoadMarkingRibbon[] {
+  interface PolyRoad {
+    readonly name: string
+    readonly width: number
+    readonly pts: readonly (readonly [number, number])[]
+  }
+
+  const allCrossers: PolyRoad[] = [
+    ...roads.map((r) => ({ name: r.name, width: r.width, pts: r.pts })),
+    { name: 'Plaza Driveway', width: PLAZA_DRIVEWAY_WIDTH_M, pts: getPlazaDrivewayPoints() },
+  ]
+
+  function segCrossing(
+    a0: readonly [number, number],
+    a1: readonly [number, number],
+    b0: readonly [number, number],
+    b1: readonly [number, number],
+  ): { tA: number; tB: number; x: number; z: number } | null {
+    const dax = a1[0] - a0[0]
+    const daz = a1[1] - a0[1]
+    const dbx = b1[0] - b0[0]
+    const dbz = b1[1] - b0[1]
+    const denom = dax * dbz - daz * dbx
+    if (Math.abs(denom) <= 1e-4) return null
+    const rx = b0[0] - a0[0]
+    const rz = b0[1] - a0[1]
+    const tA = (rx * dbz - rz * dbx) / denom
+    const tB = (rx * daz - rz * dax) / denom
+    const lenA = Math.hypot(dax, daz) || 1
+    const lenB = Math.hypot(dbx, dbz) || 1
+    const epsA = Math.min(0.4, 2.2 / lenA)
+    const epsB = Math.min(0.4, 2.2 / lenB)
+    if (tA >= -epsA && tA <= 1 + epsA && tB >= -epsB && tB <= 1 + epsB) {
+      const clampedA = Math.max(0, Math.min(1, tA))
+      return {
+        tA: clampedA,
+        tB: Math.max(0, Math.min(1, tB)),
+        x: a0[0] + dax * clampedA,
+        z: a0[1] + daz * clampedA,
+      }
+    }
+    return null
+  }
+
+  function slicePolylineByArc(
+    pts: readonly (readonly [number, number])[],
+    cum: readonly number[],
+    s0: number,
+    s1: number,
+  ): [number, number][] {
+    const out: [number, number][] = []
+    const sampleAt = (s: number): [number, number] => {
+      for (let k = 1; k < pts.length; k++) {
+        if (s <= cum[k] + 1e-6 || k === pts.length - 1) {
+          const span = Math.max(1e-6, cum[k] - cum[k - 1])
+          const t = Math.max(0, Math.min(1, (s - cum[k - 1]) / span))
+          return [
+            pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * t,
+            pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * t,
+          ]
+        }
+      }
+      return [pts[pts.length - 1][0], pts[pts.length - 1][1]]
+    }
+
+    out.push(sampleAt(s0))
+    for (let k = 1; k < pts.length - 1; k++) {
+      if (cum[k] > s0 + 0.15 && cum[k] < s1 - 0.15) {
+        out.push([pts[k][0], pts[k][1]])
+      }
+    }
+    out.push(sampleAt(s1))
+    return out
+  }
+
+  const out: ClippedRoadMarkingRibbon[] = []
+
+  for (let i = 0; i < roads.length; i++) {
+    if (skipIndices.has(i)) continue
+    const rA = roads[i]
+    if (rA.pts.length < 2) continue
+
+    const cum: number[] = [0]
+    for (let k = 1; k < rA.pts.length; k++) {
+      cum.push(
+        cum[k - 1] + Math.hypot(rA.pts[k][0] - rA.pts[k - 1][0], rA.pts[k][1] - rA.pts[k - 1][1]),
+      )
+    }
+    const totalLen = cum[cum.length - 1]
+    if (totalLen < 3) continue
+
+    const exclusions: [number, number][] = []
+
+    // 1. Exclude every crossing or T-junction with ANY other street (or Plaza Driveway)
+    for (let j = 0; j < allCrossers.length; j++) {
+      if (j === i) continue
+      const rB = allCrossers[j]
+      const sameStreet = Boolean(rA.name && rB.name === rA.name)
+
+      for (let sa = 1; sa < rA.pts.length; sa++) {
+        const a0 = rA.pts[sa - 1]
+        const a1 = rA.pts[sa]
+        const lenA = cum[sa] - cum[sa - 1]
+        if (lenA < 0.5) continue
+        const uxA = (a1[0] - a0[0]) / lenA
+        const uzA = (a1[1] - a0[1]) / lenA
+
+        for (let sb = 1; sb < rB.pts.length; sb++) {
+          const b0 = rB.pts[sb - 1]
+          const b1 = rB.pts[sb]
+          const lenB = Math.hypot(b1[0] - b0[0], b1[1] - b0[1])
+          if (lenB < 0.5) continue
+          const uxB = (b1[0] - b0[0]) / lenB
+          const uzB = (b1[1] - b0[1]) / lenB
+          const dot = Math.abs(uxA * uxB + uzA * uzB)
+          // Same-name straight continuations (dot > cos 22°) join smoothly; different streets or angled splits clip!
+          const minAngleDeg = sameStreet ? 24 : 18
+          if (dot > Math.cos((minAngleDeg * Math.PI) / 180)) continue
+
+          const cross = segCrossing(a0, a1, b0, b1)
+          if (!cross) continue
+
+          const sinTheta = Math.max(0.55, Math.sqrt(Math.max(0, 1 - dot * dot)))
+          const crossS = cum[sa - 1] + cross.tA * lenA
+          const reach = rB.width / (2 * sinTheta) + 1.45
+          exclusions.push([Math.max(0, crossS - reach), Math.min(totalLen, crossS + reach)])
+        }
+      }
+    }
+
+    // 2. Also exclude every named route intersection pad zone (guarantees crisp stop bars & zero clutter)
+    for (const pad of intersectionPads) {
+      const cutR = pad.radius * 0.96
+      for (let sa = 1; sa < rA.pts.length; sa++) {
+        const a0 = rA.pts[sa - 1]
+        const a1 = rA.pts[sa]
+        const lenA = cum[sa] - cum[sa - 1]
+        if (lenA < 0.5) continue
+        const dx = a1[0] - a0[0]
+        const dz = a1[1] - a0[1]
+        const tProj = Math.max(
+          0,
+          Math.min(1, ((pad.x - a0[0]) * dx + (pad.z - a0[1]) * dz) / (lenA * lenA)),
+        )
+        const px = a0[0] + dx * tProj
+        const pz = a0[1] + dz * tProj
+        const dist = Math.hypot(pad.x - px, pad.z - pz)
+        if (dist < cutR) {
+          const halfChord = Math.sqrt(Math.max(0, cutR * cutR - dist * dist))
+          const sCenter = cum[sa - 1] + tProj * lenA
+          exclusions.push([
+            Math.max(0, sCenter - halfChord),
+            Math.min(totalLen, sCenter + halfChord),
+          ])
+        }
+      }
+    }
+
+    // Merge overlapping exclusion intervals
+    exclusions.sort((a, b) => a[0] - b[0])
+    const merged: [number, number][] = []
+    for (const iv of exclusions) {
+      if (merged.length === 0 || iv[0] > merged[merged.length - 1][1] + 0.25) {
+        merged.push([iv[0], iv[1]])
+      } else {
+        merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], iv[1])
+      }
+    }
+
+    // Emit clean mid-block intervals outside every intersection
+    let cursor = 0
+    for (const [ex0, ex1] of merged) {
+      if (ex0 - cursor >= 2.8) {
+        out.push({
+          roadIndex: i,
+          name: rA.name,
+          width: rA.width,
+          lanes: rA.lanes,
+          pts: slicePolylineByArc(rA.pts, cum, cursor, ex0),
+        })
+      }
+      cursor = Math.max(cursor, ex1)
+    }
+    if (totalLen - cursor >= 2.8) {
+      out.push({
+        roadIndex: i,
+        name: rA.name,
+        width: rA.width,
+        lanes: rA.lanes,
+        pts: slicePolylineByArc(rA.pts, cum, cursor, totalLen),
+      })
+    }
+  }
+
+  return out
 }
 
 export interface RouteRoadFurniture {
@@ -708,6 +956,60 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
   addStopApproach('durnford-sheppard', idxA, 1110, 8.6, 'stop', 'right', 2.15)
   addStopApproach('sheppard-kingston', idxA, 1516, 14.4, 'signal', 'right', 5.35)
 
+  // Complete ALL-WAY STOP infrastructure on BOTH cross-street approaches at Rylander & Tideswell!
+  // Anchor directly on the exact OSM Tideswell Blvd centerline vertex ([-196, -33]) and straight Tideswell leg
+  // so BOTH cross-street crosswalks & white STOP bars sit dead-center on Tideswell Blvd (<0.3m error)!
+  const tidNorthLeg = sampleRouteAtDistance(idxA, 286)
+  const tidNorthBrg = tidNorthLeg.bearing
+  const tidSouthBrg = (tidNorthBrg + 180) % 360
+  const tidOrigin = offsetCoordLateral(tidNorthLeg.position, (tidSouthBrg + 270) % 360, 26)
+
+  // Southbound Tideswell approach (cross-traffic arriving from north toward Rylander!)
+  const tidSbCwCoord = offsetCoordLateral(tidOrigin, (tidNorthBrg + 270) % 360, 8.6)
+  const tidSbBarCoord = offsetCoordLateral(tidOrigin, (tidNorthBrg + 270) % 360, 11.1)
+  const [tidSbCwX, tidSbCwZ] = lngLatToWorldXZ(tidSbCwCoord)
+  crosswalks.push({
+    id: 'cw-tideswell-sb-allway',
+    x: tidSbCwX,
+    z: tidSbCwZ,
+    coord: tidSbCwCoord,
+    bearingDeg: tidSouthBrg,
+    roadWidth: 8.6,
+  })
+  const tidSbSignCoord = offsetCoordLateral(tidSbBarCoord, tidSouthBrg, 8.6 / 2 + 1.35)
+  const [tidSbSx, tidSbSz] = lngLatToWorldXZ(tidSbSignCoord)
+  signs.push({
+    id: 'sign-tideswell-sb-allway',
+    x: tidSbSx,
+    z: tidSbSz,
+    coord: tidSbSignCoord,
+    approachBearingDeg: tidSouthBrg,
+    kind: 'stop-all-way',
+  })
+
+  // Northbound Tideswell approach (cross-traffic arriving from south toward Rylander!)
+  const tidNbCwCoord = offsetCoordLateral(tidOrigin, (tidSouthBrg + 270) % 360, 8.6)
+  const tidNbBarCoord = offsetCoordLateral(tidOrigin, (tidSouthBrg + 270) % 360, 11.1)
+  const [tidNbCwX, tidNbCwZ] = lngLatToWorldXZ(tidNbCwCoord)
+  crosswalks.push({
+    id: 'cw-tideswell-nb-allway',
+    x: tidNbCwX,
+    z: tidNbCwZ,
+    coord: tidNbCwCoord,
+    bearingDeg: tidNorthBrg,
+    roadWidth: 8.6,
+  })
+  const tidNbSignCoord = offsetCoordLateral(tidNbBarCoord, tidNorthBrg, 8.6 / 2 + 1.35)
+  const [tidNbSx, tidNbSz] = lngLatToWorldXZ(tidNbSignCoord)
+  signs.push({
+    id: 'sign-tideswell-nb-allway',
+    x: tidNbSx,
+    z: tidNbSz,
+    coord: tidNbSignCoord,
+    approachBearingDeg: tidNorthBrg,
+    kind: 'stop-all-way',
+  })
+
   // Kingston -> Rylander right-turn traffic signal (aligned strictly to straight Kingston Rd approach!)
   const kingRylBase = sampleRouteAtDistance(idxA, 1809)
   const kingRylBrg = sampleRouteAtDistance(idxA, 1799).bearing
@@ -798,6 +1100,8 @@ export function computeRouteRoadFurniture(): RouteRoadFurniture {
   addCurbSign('warn-school-zone-tideswell', idxA, 365, 8.6, 'school-zone')
   addCurbSign('warn-hill-grade-durness', idxA, 645, 8.6, 'hill-grade')
   addCurbSign('warn-stop-ahead-durnford', idxA, 885, 8.6, 'stop-ahead')
+  addCurbSign('max40-durnford-north', idxA, 1038, 8.6, 'max40')
+  addCurbSign('warn-stop-ahead-sheppard-durnford', idxA, 1068, 8.6, 'stop-ahead')
   addCurbSign('warn-cyclist-share-sheppard', idxA, 1238, 14.4, 'cyclist-share')
   addCurbSign('warn-signal-ahead-kingston', idxA, 1448, 14.4, 'signal-ahead')
   addCurbSign('ttc-bus-stop-kingston', idxA, 1678, 14.4, 'ttc-bus-stop')

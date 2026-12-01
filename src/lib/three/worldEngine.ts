@@ -229,7 +229,8 @@ function buildTeslaFsdTTCBus(
 
   const hlMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb })
   const tlMat = new THREE.MeshBasicMaterial({ color: 0xff2b2b })
-  const ambMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+  const turnLeftMat = new THREE.MeshBasicMaterial({ color: 0x78350f })
+  const turnRightMat = new THREE.MeshBasicMaterial({ color: 0x78350f })
   for (const sx of [-0.96, 0.96]) {
     const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.08), hlMat)
     hl.position.set(sx, 0.78, -5.84)
@@ -237,11 +238,16 @@ function buildTeslaFsdTTCBus(
     const tl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.26, 0.08), tlMat)
     tl.position.set(sx, 1.38, 5.84)
     g.add(tl)
-    const turn = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.08), ambMat)
+    const turn = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.16, 0.09),
+      sx < 0 ? turnLeftMat : turnRightMat,
+    )
     turn.position.set(sx, 0.78, 5.84)
     g.add(turn)
   }
   g.userData.brakeMat = tlMat
+  g.userData.turnLeftMat = turnLeftMat
+  g.userData.turnRightMat = turnRightMat
 
   const ringMat = new THREE.MeshBasicMaterial({
     color: 0xf59e0b,
@@ -1069,6 +1075,7 @@ export function createPortUnionWorldEngine(
     sunLight.target.updateMatrixWorld()
 
     // 2. Sync Surrounding Tesla FSD Ceramic Traffic Fleet
+    const trafficBlinkOn = Math.floor(performance.now() / 340) % 2 === 0
     const activeTrafficIds = new Set<string>()
     for (const actor of world.traffic) {
       activeTrafficIds.add(actor.id)
@@ -1086,6 +1093,16 @@ export function createPortUnionWorldEngine(
       mesh.rotation.x = computeRoadSlopePitchRad(tx, tz, actor.bearing)
       if (mesh.userData.brakeMat instanceof THREE.MeshBasicMaterial) {
         mesh.userData.brakeMat.color.setHex(actor.isBraking ? 0xff2b2b : 0xb91c1c)
+      }
+      if (mesh.userData.turnLeftMat instanceof THREE.MeshBasicMaterial) {
+        mesh.userData.turnLeftMat.color.setHex(
+          trafficBlinkOn && actor.signal === 'left' ? 0xfbbf24 : 0x78350f,
+        )
+      }
+      if (mesh.userData.turnRightMat instanceof THREE.MeshBasicMaterial) {
+        mesh.userData.turnRightMat.color.setHex(
+          trafficBlinkOn && actor.signal === 'right' ? 0xfbbf24 : 0x78350f,
+        )
       }
       if (mesh.userData.yieldRingMat instanceof THREE.MeshBasicMaterial) {
         mesh.userData.yieldRingMat.opacity = actor.isBraking ? 0.55 : 0
