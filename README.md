@@ -2,12 +2,9 @@
 
 # Port Union G2 Road Test Simulator
 
-**Interactive 3D driving simulator & examiner coach for the Toronto Port Union DriveTest Centre (91 Rylander Blvd, Scarborough, ON).**
+Interactive 3D driving simulator & examiner coach for the **Toronto Port Union DriveTest Centre** (91 Rylander Blvd, Scarborough, ON).
 
-[![Live Demo](https://img.shields.io/badge/Live_Demo-port--union--g2--sim-2563eb?style=for-the-badge)](https://port-union-g2-sim-iota.vercel.app)
-[![SvelteKit 5](https://img.shields.io/badge/SvelteKit_5-ff3e00?style=for-the-badge&logo=svelte&logoColor=white)](https://svelte.dev)
-[![Three.js](https://img.shields.io/badge/Three.js-000000?style=for-the-badge&logo=threedotjs&logoColor=white)](https://threejs.org)
-[![Effect-TS](https://img.shields.io/badge/Effect--TS-111827?style=for-the-badge)](https://effect.website)
+[**Launch Simulator →** `port-union-g2-sim-iota.vercel.app`](https://port-union-g2-sim-iota.vercel.app)
 
 <br />
 
@@ -69,6 +66,7 @@ Both commonly tested Port Union G2 loops are modeled directly on real street geo
 
 | Key | Action |
 | :---: | :--- |
+| `⌘K` / `Ctrl+K` | Open Cockpit Command Palette (fuzzy search checkpoints, maneuvers & controls) |
 | `Space` | Play / Pause simulation |
 | `←` / `→` | Jump to Previous / Next checkpoint |
 | `V` | Cycle layout (`Split` → `FSD` → `Map`) |
@@ -105,7 +103,7 @@ src/lib/
 └── components/   # Svelte 5 rune HUD, 3D canvas, MapLibre view & study overlays
 ```
 
-Run the full verification suite (Biome lint, `svelte-check`, 41 Vitest unit & 20 Hz full-route collision/visibility audits, production build, and Playwright E2E across Desktop `1280×800` and Mobile `390×844`):
+Run the full verification suite (Biome lint, `svelte-check`, 43 Vitest unit & 20 Hz full-route collision/visibility audits, production build, and Playwright E2E across Desktop `1280×800` and Mobile `390×844`):
 
 ```bash
 bun run verify
