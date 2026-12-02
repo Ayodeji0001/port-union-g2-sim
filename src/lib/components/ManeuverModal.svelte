@@ -1,4 +1,13 @@
 <script lang="ts">
+  import {
+    Dialog,
+    DialogBackdrop,
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogTitle,
+  } from '@ui-sdk/svelte/dialog'
+  import { Tabs, TabsList, TabsTab } from '@ui-sdk/svelte/tabs'
   import { AlertTriangle, ChevronLeft, ChevronRight, Pause, Play, X } from 'lucide-svelte'
   import { MANEUVER_GUIDES } from '$lib/data/maneuvers'
   import type { ManeuverGuideId, MapTheme } from '$lib/domain/schema'
@@ -42,14 +51,18 @@
 </script>
 
 {#if guide && step}
-  <div
-    data-testid="maneuver-modal"
-    class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-md p-2 sm:p-4"
+  <Dialog
+    open={true}
+    onOpenChange={(next) => {
+      if (!next) onClose()
+    }}
   >
-    <div
-      class={`w-full max-w-xl rounded-xl border shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] ${
+    <DialogBackdrop class="bg-slate-950/60 backdrop-blur-md" />
+    <DialogContent
+      data-testid="maneuver-modal"
+      class={`fixed inset-0 m-auto z-50 w-[min(36rem,calc(100%-1rem))] h-fit max-h-[92dvh] rounded-xl border shadow-2xl overflow-hidden flex flex-col outline-none ${
         isDark
-          ? 'bg-[#161b23]/96 text-white border-white/12'
+          ? 'bg-[#161b23]/98 text-white border-white/12'
           : 'bg-white/98 text-slate-900 border-slate-900/12'
       }`}
     >
@@ -71,14 +84,14 @@
               Step {stepIdx + 1} / {guide.steps.length}
             </span>
           </div>
-          <h2 class="text-base sm:text-lg font-bold tracking-tight truncate mt-0.5">{guide.title}</h2>
-          <p class={`text-[11px] truncate ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+          <DialogTitle class="text-base sm:text-lg font-bold tracking-tight truncate mt-0.5">
+            {guide.title}
+          </DialogTitle>
+          <DialogDescription class={`text-[11px] truncate ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
             {guide.portUnionSpot}
-          </p>
+          </DialogDescription>
         </div>
-        <button
-          type="button"
-          onclick={onClose}
+        <DialogClose
           aria-label="Close maneuver guide"
           class={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition ${
             isDark
@@ -87,31 +100,39 @@
           }`}
         >
           <X class="w-4 h-4" />
-        </button>
+        </DialogClose>
       </div>
 
-      <!-- Segmented Maneuver Switcher -->
-      <div
-        class={`flex gap-1.5 px-4 py-2.5 border-b overflow-x-auto ${
-          isDark ? 'bg-white/[0.02] border-white/8' : 'bg-slate-100/80 border-slate-900/8'
-        }`}
+      <!-- Accessible Keyboard-Navigable Maneuver Switcher -->
+      <Tabs
+        value={activeId}
+        onValueChange={(next) => {
+          if (next) onSelect(next as ManeuverGuideId)
+        }}
+        loop={true}
       >
-        {#each guideIds as id}
-          <button
-            type="button"
-            onclick={() => onSelect(id)}
-            class={`px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 transition cursor-pointer ${
-              id === activeId
-                ? 'bg-blue-600 text-white shadow-xs'
-                : isDark
-                  ? 'bg-white/6 text-slate-300 hover:bg-white/12'
-                  : 'bg-white text-slate-600 hover:text-slate-950 border border-slate-900/8'
-            }`}
-          >
-            {MANEUVER_GUIDES[id].title.split('(')[0].trim()}
-          </button>
-        {/each}
-      </div>
+        <TabsList
+          aria-label="G2 Maneuver Guides"
+          class={`flex gap-1.5 px-4 py-2.5 border-b overflow-x-auto ${
+            isDark ? 'bg-white/[0.02] border-white/8' : 'bg-slate-100/80 border-slate-900/8'
+          }`}
+        >
+          {#each guideIds as id}
+            <TabsTab
+              value={id}
+              class={`px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 transition cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                id === activeId
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : isDark
+                    ? 'bg-white/6 text-slate-300 hover:bg-white/12'
+                    : 'bg-white text-slate-600 hover:text-slate-950 border border-slate-900/8'
+              }`}
+            >
+              {MANEUVER_GUIDES[id].title.split('(')[0].trim()}
+            </TabsTab>
+          {/each}
+        </TabsList>
+      </Tabs>
 
       <div class="p-4 sm:p-5 space-y-3.5 overflow-y-auto custom-scroll">
         <!-- Realistic Textured Asphalt Stage -->
@@ -349,6 +370,6 @@
           </p>
         </div>
       </div>
-    </div>
-  </div>
+    </DialogContent>
+  </Dialog>
 {/if}

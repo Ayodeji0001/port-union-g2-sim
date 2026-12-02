@@ -1,4 +1,10 @@
 <script lang="ts">
+  import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/svelte/popover'
+  import {
+    SegmentedControl,
+    SegmentedControlIndicator,
+    SegmentedControlItem,
+  } from '@ui-sdk/svelte/segmented-control'
   import { Compass, Layers, LocateFixed, Moon, Satellite, Sun } from 'lucide-svelte'
   import maplibregl from 'maplibre-gl'
   import { onDestroy, onMount } from 'svelte'
@@ -572,67 +578,73 @@
 
   <!-- Clean Floating Tesla Right Map Controls Rail (Route A/B · Map Style · 2D/3D/Overview · Re-center) -->
   <div class="pointer-events-none absolute right-3 top-3 z-20 flex flex-col items-end gap-2">
-    <div
-      class={`pointer-events-auto flex flex-col p-1 rounded-xl border shadow-md backdrop-blur-xl ${
+    <SegmentedControl
+      value={activeRouteId}
+      onValueChange={(next) => {
+        if (next) onSelectRoute(next)
+      }}
+      orientation="vertical"
+      loop={true}
+      aria-label="Port Union route switcher"
+      class={`pointer-events-auto relative flex flex-col p-1 rounded-xl border shadow-md backdrop-blur-xl ${
         isDarkMap
           ? 'bg-[#1a1f27]/92 border-white/10'
           : 'bg-white/94 border-slate-900/10'
       }`}
-      role="group"
-      aria-label="Port Union route switcher"
     >
+      <SegmentedControlIndicator class="rounded-lg bg-blue-600 shadow-xs" />
       {#each routes as r, idx}
-        <button
-          type="button"
+        <SegmentedControlItem
+          value={r.id}
           data-testid={`route-tab-${r.id}`}
-          onclick={() => onSelectRoute(r.id)}
           title={r.name}
-          class={`w-8 h-7 rounded-lg text-[11px] font-extrabold transition cursor-pointer ${
+          class={`relative z-10 w-8 h-7 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
             r.id === activeRouteId
-              ? 'bg-blue-600 text-white shadow-xs'
+              ? 'text-white'
               : isDarkMap
-                ? 'text-slate-300 hover:bg-white/10'
-                : 'text-slate-600 hover:bg-slate-900/6'
+                ? 'text-slate-300 hover:text-white'
+                : 'text-slate-600 hover:text-slate-950'
           }`}
         >
           {idx === 0 ? 'A' : 'B'}
-        </button>
+        </SegmentedControlItem>
       {/each}
-    </div>
+    </SegmentedControl>
 
-    <!-- Map Style Popover (Tesla Vector Day / Real 8cm Aerial / Tesla Dark) -->
+    <!-- Accessible Collision-Aware Map Style Popover (Tesla Vector Day / Real 8cm Aerial / Tesla Dark) -->
     <div class="pointer-events-auto relative">
-      <button
-        type="button"
-        data-testid="map-layers-btn"
-        onclick={() => (layerMenuOpen = !layerMenuOpen)}
-        aria-label="Switch map style"
-        title="Map Style (Tesla Vector / Real 8cm Aerial / Dark)"
-        class={`w-10 h-10 rounded-xl flex flex-col items-center justify-center border shadow-md backdrop-blur-xl transition cursor-pointer ${
-          isDarkMap
-            ? 'bg-[#1a1f27]/92 text-white border-white/10 hover:bg-[#222833]'
-            : 'bg-white/94 text-slate-800 border-slate-900/10 hover:bg-white'
-        }`}
-      >
-        {#if mapTheme === 'satellite'}
-          <Satellite class="w-4 h-4 text-amber-400" />
-          <span class="text-[7.5px] font-extrabold leading-none mt-0.5 text-amber-300">8cm</span>
-        {:else if mapTheme === 'night'}
-          <Moon class="w-4 h-4 text-blue-300" />
-          <span class="text-[7.5px] font-extrabold leading-none mt-0.5 text-blue-200">DARK</span>
-        {:else}
-          <Layers class="w-4 h-4 text-slate-700" />
-          <span class="text-[7.5px] font-extrabold leading-none mt-0.5 text-slate-600">MAP</span>
-        {/if}
-      </button>
-
-      {#if layerMenuOpen}
-        <div
-          data-testid="map-layers-menu"
-          class={`absolute right-12 top-0 p-1.5 rounded-xl flex flex-col gap-1 min-w-[154px] border shadow-xl backdrop-blur-xl ${
+      <Popover bind:open={layerMenuOpen}>
+        <PopoverTrigger
+          data-testid="map-layers-btn"
+          aria-label="Switch map style"
+          title="Map Style (Tesla Vector / Real 8cm Aerial / Dark)"
+          class={`w-10 h-10 rounded-xl flex flex-col items-center justify-center border shadow-md backdrop-blur-xl transition cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
             isDarkMap
-              ? 'bg-[#1a1f27]/96 text-white border-white/12'
-              : 'bg-white/96 text-slate-900 border-slate-900/10'
+              ? 'bg-[#1a1f27]/92 text-white border-white/10 hover:bg-[#222833]'
+              : 'bg-white/94 text-slate-800 border-slate-900/10 hover:bg-white'
+          }`}
+        >
+          {#if mapTheme === 'satellite'}
+            <Satellite class="w-4 h-4 text-amber-400" />
+            <span class="text-[7.5px] font-extrabold leading-none mt-0.5 text-amber-300">8cm</span>
+          {:else if mapTheme === 'night'}
+            <Moon class="w-4 h-4 text-blue-300" />
+            <span class="text-[7.5px] font-extrabold leading-none mt-0.5 text-blue-200">DARK</span>
+          {:else}
+            <Layers class="w-4 h-4 text-slate-700" />
+            <span class="text-[7.5px] font-extrabold leading-none mt-0.5 text-slate-600">MAP</span>
+          {/if}
+        </PopoverTrigger>
+
+        <PopoverContent
+          data-testid="map-layers-menu"
+          side="left"
+          align="start"
+          sideOffset={8}
+          class={`z-50 p-1.5 rounded-xl flex flex-col gap-1 min-w-[162px] border shadow-xl backdrop-blur-xl ${
+            isDarkMap
+              ? 'bg-[#1a1f27]/98 text-white border-white/12'
+              : 'bg-white/98 text-slate-900 border-slate-900/10'
           }`}
         >
           <button
@@ -677,8 +689,8 @@
             <Moon class="w-3.5 h-3.5" />
             <span>Tesla Dark Mode</span>
           </button>
-        </div>
-      {/if}
+        </PopoverContent>
+      </Popover>
     </div>
 
     <button

@@ -15,13 +15,25 @@ test.describe('Port Union G2 Simulator — Tesla v12 Split-Screen & 3-View Cockp
 
     await page.goto('/')
 
-    // Default Tesla Split-Screen: BOTH 3D FSD canvas AND interactive Navigation Map mount simultaneously!
+    // Default Tesla Split-Screen: BOTH 3D FSD canvas AND interactive Navigation Map mount simultaneously with draggable split handle!
     await expect(page.getByTestId('world-3d-canvas')).toBeVisible()
     await expect(page.getByTestId('map-canvas')).toBeVisible()
+    await expect(page.getByTestId('split-resize-handle')).toBeVisible()
     await expect(page.getByTestId('nav-banner')).toBeVisible()
     await expect(page.getByTestId('speed-limit-sign')).toBeVisible()
     await expect(page.getByTestId('playback-dock')).toBeVisible()
     await expect(page.getByTestId('road-markings-pip')).toBeVisible()
+    await expect(page.getByTestId('route-drawer')).toBeHidden()
+
+    // Accessible Escape dismissal on Road Markings Dialog & Route Drawer
+    await page.getByTestId('road-markings-pip').click()
+    await expect(page.getByTestId('road-markings-modal')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('road-markings-modal')).toBeHidden()
+
+    await page.getByTestId('drawer-toggle-btn').click()
+    await expect(page.getByTestId('route-drawer')).toBeVisible()
+    await page.keyboard.press('Escape')
     await expect(page.getByTestId('route-drawer')).toBeHidden()
 
     const hasOverflow = await page.evaluate(
@@ -75,10 +87,14 @@ test.describe('Port Union G2 Simulator — Tesla v12 Split-Screen & 3-View Cockp
     await page.getByTestId('vehicle-switch-btn').click()
     await expect(page.getByTestId('vehicle-switch-btn')).toContainText('SDN')
 
-    // Switch to Fullscreen Map View & test Real 8cm Aerial layer toggle
+    // Switch to Fullscreen Map View & test Real 8cm Aerial layer popover (including Escape dismissal)
     await page.getByTestId('layout-map-btn').click()
     await expect(page.getByTestId('map-canvas')).toBeVisible()
     await expect(page.getByTestId('world-3d-canvas')).toBeHidden()
+    await page.getByTestId('map-layers-btn').click()
+    await expect(page.getByTestId('map-layers-menu')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('map-layers-menu')).toBeHidden()
     await page.getByTestId('map-layers-btn').click()
     await page.getByTestId('theme-satellite').click()
     await expect(page.getByTestId('map-canvas')).toBeVisible()
@@ -109,6 +125,10 @@ test.describe('Port Union G2 Simulator — Tesla v12 Split-Screen & 3-View Cockp
     await page.goto('/')
 
     await page.getByTestId('quiz-mode-btn').click()
+    const hasQuizOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1,
+    )
+    expect(hasQuizOverflow).toBe(false)
     await page.getByTestId('speed-mult-btn').click()
     await page.getByTestId('speed-mult-btn').click()
     await page.getByTestId('speed-mult-btn').click()

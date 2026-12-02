@@ -1,4 +1,11 @@
 <script lang="ts">
+  import {
+    Dialog,
+    DialogBackdrop,
+    DialogClose,
+    DialogContent,
+    DialogTitle,
+  } from '@ui-sdk/svelte/dialog'
   import { AlertTriangle, CheckCircle2, Eye, Maximize2, Satellite, X } from 'lucide-svelte'
   import type { MapTheme, RouteCheckpoint } from '$lib/domain/schema'
   import type { SimFrame } from '$lib/engine/simulation'
@@ -371,13 +378,17 @@
 {/snippet}
 
 {#if expanded}
-  <!-- Full Interactive Road Markings Studio Overlay -->
-  <div
-    data-testid="road-markings-modal"
-    class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm p-2 sm:p-4"
+  <!-- Full Interactive Road Markings Studio Overlay (Accessible Dialog w/ Escape + Backdrop Close) -->
+  <Dialog
+    open={true}
+    onOpenChange={(next) => {
+      if (!next) onToggleExpand()
+    }}
   >
-    <div
-      class={`w-full max-w-xl rounded-xl border shadow-2xl overflow-hidden flex flex-col max-h-[90dvh] ${
+    <DialogBackdrop class="bg-slate-950/60 backdrop-blur-sm" />
+    <DialogContent
+      data-testid="road-markings-modal"
+      class={`fixed inset-0 m-auto z-50 w-[min(36rem,calc(100%-1rem))] h-fit max-h-[90dvh] rounded-xl border shadow-2xl overflow-hidden flex flex-col outline-none ${
         isDark
           ? 'bg-[#141922] text-slate-100 border-white/10'
           : 'bg-[#f8fafc] text-slate-900 border-slate-900/12'
@@ -401,11 +412,11 @@
               {frame.speedKmh} / {frame.speedLimitKmh} km/h
             </span>
           </div>
-          <h3 class="text-sm sm:text-base font-bold truncate mt-0.5">{checkpoint.instruction}</h3>
+          <DialogTitle class="text-sm sm:text-base font-bold truncate mt-0.5">
+            {checkpoint.instruction}
+          </DialogTitle>
         </div>
-        <button
-          type="button"
-          onclick={onToggleExpand}
+        <DialogClose
           aria-label="Close road markings view"
           class={`p-2 rounded-lg cursor-pointer transition ${
             isDark
@@ -414,7 +425,7 @@
           }`}
         >
           <X class="w-4 h-4" />
-        </button>
+        </DialogClose>
       </div>
 
       <div class="p-4 space-y-3 overflow-y-auto custom-scroll">
@@ -494,8 +505,8 @@
           </div>
         </div>
       </div>
-    </div>
-  </div>
+    </DialogContent>
+  </Dialog>
 {:else}
   <!-- Compact Live PIP Lane & Road-Markings Card (Always synced with car) -->
   <button

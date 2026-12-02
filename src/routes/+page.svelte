@@ -1,4 +1,11 @@
 <script lang="ts">
+  import { Resizable, ResizableHandle, ResizablePanel } from '@ui-sdk/svelte/resizable'
+  import {
+    SegmentedControl,
+    SegmentedControlIndicator,
+    SegmentedControlItem,
+  } from '@ui-sdk/svelte/segmented-control'
+  import { useShortcut } from '@ui-sdk/svelte/shortcuts'
   import { Effect, Layer, ManagedRuntime } from 'effect'
   import { onDestroy, onMount } from 'svelte'
   import ManeuverModal from '$lib/components/ManeuverModal.svelte'
@@ -83,6 +90,7 @@
   let roadViewExpanded = $state(false)
   let activeManeuverId: ManeuverGuideId | null = $state(null)
   let drawerOpen = $state(false)
+  let isDesktop = $state(true)
 
   const isDark = $derived(mapTheme === 'night')
 
@@ -178,31 +186,33 @@
     rafId = window.requestAnimationFrame(tick)
   }
 
-  function handleKeydown(ev: KeyboardEvent) {
-    if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement) return
-    if (ev.code === 'Space') {
-      ev.preventDefault()
-      togglePlay()
-    } else if (ev.code === 'ArrowRight') {
-      nextCheckpoint()
-    } else if (ev.code === 'ArrowLeft') {
-      prevCheckpoint()
-    } else if (ev.key.toLowerCase() === 'r') {
-      roadViewExpanded = !roadViewExpanded
-    } else if (ev.key.toLowerCase() === 'v') {
-      layoutMode = layoutMode === 'split' ? 'fsd' : layoutMode === 'fsd' ? 'map' : 'split'
-    }
-  }
+  // Declarative modal- & input-aware keyboard shortcuts via @ui-sdk/svelte/shortcuts
+  useShortcut('Space', () => togglePlay())
+  useShortcut('ArrowRight', () => nextCheckpoint())
+  useShortcut('ArrowLeft', () => prevCheckpoint())
+  useShortcut('r', () => {
+    roadViewExpanded = !roadViewExpanded
+  })
+  useShortcut('v', () => {
+    layoutMode = layoutMode === 'split' ? 'fsd' : layoutMode === 'fsd' ? 'map' : 'split'
+  })
 
   onMount(() => {
     rafId = window.requestAnimationFrame(tick)
-    window.addEventListener('keydown', handleKeydown)
+    const mq = window.matchMedia('(min-width: 768px)')
+    const syncViewport = () => {
+      isDesktop = mq.matches
+    }
+    syncViewport()
+    mq.addEventListener('change', syncViewport)
+    return () => {
+      mq.removeEventListener('change', syncViewport)
+    }
   })
 
   onDestroy(() => {
     if (typeof window !== 'undefined') {
       window.cancelAnimationFrame(rafId)
-      window.removeEventListener('keydown', handleKeydown)
       runApp(
         Effect.gen(function* () {
           const coach = yield* VoiceCoach
@@ -325,150 +335,202 @@
   }
 </script>
 
-<!-- Authentic Tesla v12 Center Touchscreen Architecture: Split FSD + Interactive Map + Bottom OS Dock -->
+{#snippet fsdPane()}
+  <WorldCanvas
+    {route}
+    {rightLaneRouteCoords}
+    {frame}
+    {world}
+    cameraStyle={fsdCameraStyle}
+    {mapTheme}
+    {playerVehicle}
+  />
+
+  <!-- Integrated Tesla Driving Cluster (P R N D · Speed · Limit · FSD Steering · Live G2 Scenario Coach) -->
+  <TeslaTelemetryOverlay
+    {route}
+    {frame}
+    {world}
+    {mapTheme}
+    cameraStyle={fsdCameraStyle}
+    onToggleCameraStyle={() =>
+      (fsdCameraStyle = fsdCameraStyle === 'chase' ? 'driver' : 'chase')}
+    onOpenManeuver={(id) => (activeManeuverId = id)}
+  />
+
+  <!-- In Fullscreen FSD mode, keep Turn Card + Route A/B cleanly anchored without clutter -->
+  {#if layoutMode === 'fsd'}
+    <div class="pointer-events-none absolute left-3 sm:left-4 bottom-3 sm:bottom-4 z-20">
+      <TeslaNavCard
+        {frame}
+        {mapTheme}
+        compact={true}
+        onOpenRoadView={() => (roadViewExpanded = true)}
+      />
+    </div>
+    <SegmentedControl
+      value={activeRouteId}
+      onValueChange={(next) => {
+        if (next) selectRoute(next)
+      }}
+      loop={true}
+      aria-label="Port Union route switcher"
+      class={`pointer-events-auto absolute right-3 sm:right-4 bottom-3 sm:bottom-4 z-20 flex p-1 rounded-xl border shadow-md backdrop-blur-xl ${
+        isDark ? 'bg-[#1a1f27]/92 border-white/10' : 'bg-white/94 border-slate-900/10'
+      }`}
+    >
+      <SegmentedControlIndicator class="rounded-lg bg-blue-600 shadow-xs" />
+      {#each G2_ROUTES as r, idx}
+        <SegmentedControlItem
+          value={r.id}
+          data-testid={`route-tab-${r.id}`}
+          title={r.name}
+          class={`relative z-10 w-8 h-7 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+            r.id === activeRouteId
+              ? 'text-white'
+              : isDark
+                ? 'text-slate-300 hover:text-white'
+                : 'text-slate-600 hover:text-slate-950'
+          }`}
+        >
+          {idx === 0 ? 'A' : 'B'}
+        </SegmentedControlItem>
+      {/each}
+    </SegmentedControl>
+  {/if}
+{/snippet}
+
+{#snippet mapPane()}
+  <MapCanvas
+    routes={G2_ROUTES}
+    {activeRouteId}
+    {route}
+    {routeIndex}
+    {frame}
+    {world}
+    {cameraMode}
+    {mapTheme}
+    {cameraLocked}
+    onSelectRoute={selectRoute}
+    onChangeTheme={(theme) => (mapTheme = theme)}
+    onCycleCamera={cycleMapCamera}
+    onRecenter={() => {
+      if (cameraMode === 'overview') cameraMode = '3d-nav'
+      cameraLocked = true
+    }}
+    onUserPan={() => (cameraLocked = false)}
+    onSelectCheckpoint={jumpToCheckpoint}
+  />
+
+  <!-- Floating Tesla Turn-by-Turn Card (Top-Left of Map Pane) -->
+  <div class="pointer-events-none absolute top-3 left-3 z-20">
+    <TeslaNavCard
+      {frame}
+      {mapTheme}
+      onOpenRoadView={() => (roadViewExpanded = true)}
+    />
+  </div>
+
+  <!-- Compact Speed + Speed Limit Capsule when in Fullscreen Map-only mode -->
+  {#if layoutMode === 'map'}
+    <div class="pointer-events-none absolute left-3 bottom-3 z-20 flex items-center gap-2">
+      <div
+        data-testid="speed-limit-sign"
+        class="w-11 rounded-lg bg-white text-slate-950 border-2 border-slate-900 shadow-md flex flex-col items-center justify-center py-1 px-0.5"
+      >
+        <span class="text-[6px] font-black leading-none">MAXIMUM</span>
+        <span class="text-[18px] font-black font-mono-num leading-none mt-0.5">
+          {frame.speedLimitKmh}
+        </span>
+      </div>
+      <div
+        class={`px-3 py-1.5 rounded-xl border shadow-md backdrop-blur-xl flex items-baseline gap-1.5 ${
+          isDark
+            ? 'bg-[#1a1f27]/92 text-white border-white/10'
+            : 'bg-white/94 text-slate-900 border-slate-900/10'
+        }`}
+      >
+        <span data-testid="live-speed" class="text-2xl font-bold font-mono-num leading-none">
+          {frame.speedKmh}
+        </span>
+        <span class="text-[10px] font-bold uppercase opacity-60">km/h · {frame.gear}</span>
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
+<!-- Authentic Tesla v12 Center Touchscreen Architecture: Resizable Split FSD + Interactive Map + Bottom OS Dock -->
 <main
   class={`relative flex flex-col w-full h-[100dvh] overflow-hidden transition-colors duration-300 ${
     isDark ? 'bg-[#13171f]' : 'bg-[#e6ebf1]'
   }`}
 >
-  <div class="relative flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
-    <!-- LEFT / TOP PANE: Pure Tesla FSD 3D Driving Visualization -->
-    {#if layoutMode !== 'map'}
+  <div class="relative flex-1 min-h-0 flex overflow-hidden">
+    {#if layoutMode === 'split'}
+      {#key isDesktop}
+        <Resizable
+          orientation={isDesktop ? 'horizontal' : 'vertical'}
+          autoSaveId={isDesktop ? 'port-union-split-desktop' : 'port-union-split-mobile'}
+          class="flex-1 min-h-0 flex w-full h-full overflow-hidden"
+        >
+          <ResizablePanel
+            id="fsd"
+            defaultSize={isDesktop ? 44 : 54}
+            minSize={26}
+            maxSize={74}
+            aria-label="Tesla 3D Driving Visualization"
+            class="relative min-h-0 min-w-0 overflow-hidden"
+          >
+            {@render fsdPane()}
+          </ResizablePanel>
+
+          <ResizableHandle
+            data-testid="split-resize-handle"
+            aria-label="Resize 3D cockpit and navigation map"
+            class={`group flex items-center justify-center transition-colors ${
+              isDesktop ? 'w-1.5 cursor-col-resize' : 'h-1.5 cursor-row-resize'
+            } ${
+              isDark
+                ? 'bg-white/10 hover:bg-blue-500/80 data-[dragging]:bg-blue-500 focus-visible:bg-blue-500'
+                : 'bg-slate-900/10 hover:bg-blue-600/80 data-[dragging]:bg-blue-600 focus-visible:bg-blue-600'
+            }`}
+          >
+            <span
+              class={`rounded-full transition-colors ${
+                isDesktop ? 'w-0.5 h-8' : 'h-0.5 w-8'
+              } ${
+                isDark
+                  ? 'bg-white/35 group-hover:bg-white'
+                  : 'bg-slate-500/50 group-hover:bg-white'
+              }`}
+            ></span>
+          </ResizableHandle>
+
+          <ResizablePanel
+            id="map"
+            defaultSize={isDesktop ? 56 : 46}
+            minSize={26}
+            maxSize={74}
+            aria-label="Port Union Interactive Navigation Map"
+            class="relative min-h-0 min-w-0 overflow-hidden"
+          >
+            {@render mapPane()}
+          </ResizablePanel>
+        </Resizable>
+      {/key}
+    {:else if layoutMode === 'fsd'}
       <section
         aria-label="Tesla 3D Driving Visualization"
-        class={`relative min-h-0 overflow-hidden transition-all duration-300 ${
-          layoutMode === 'split'
-            ? `h-[54%] md:h-full md:w-[44%] shrink-0 border-b md:border-b-0 md:border-r ${
-                isDark ? 'border-white/10' : 'border-slate-900/10'
-              }`
-            : 'w-full h-full flex-1'
-        }`}
+        class="relative w-full h-full flex-1 min-h-0 overflow-hidden"
       >
-        <WorldCanvas
-          {route}
-          {rightLaneRouteCoords}
-          {frame}
-          {world}
-          cameraStyle={fsdCameraStyle}
-          {mapTheme}
-          {playerVehicle}
-        />
-
-        <!-- Integrated Tesla Driving Cluster (P R N D · Speed · Limit · FSD Steering · Live G2 Scenario Coach) -->
-        <TeslaTelemetryOverlay
-          {route}
-          {frame}
-          {world}
-          {mapTheme}
-          cameraStyle={fsdCameraStyle}
-          onToggleCameraStyle={() =>
-            (fsdCameraStyle = fsdCameraStyle === 'chase' ? 'driver' : 'chase')}
-          onOpenManeuver={(id) => (activeManeuverId = id)}
-        />
-
-        <!-- In Fullscreen FSD mode, keep Turn Card + Route A/B cleanly anchored without clutter -->
-        {#if layoutMode === 'fsd'}
-          <div class="pointer-events-none absolute left-3 sm:left-4 bottom-3 sm:bottom-4 z-20">
-            <TeslaNavCard
-              {frame}
-              {mapTheme}
-              compact={true}
-              onOpenRoadView={() => (roadViewExpanded = true)}
-            />
-          </div>
-          <div
-            class={`pointer-events-auto absolute right-3 sm:right-4 bottom-3 sm:bottom-4 z-20 flex p-1 rounded-xl border shadow-md backdrop-blur-xl ${
-              isDark ? 'bg-[#1a1f27]/92 border-white/10' : 'bg-white/94 border-slate-900/10'
-            }`}
-            role="group"
-            aria-label="Port Union route switcher"
-          >
-            {#each G2_ROUTES as r, idx}
-              <button
-                type="button"
-                data-testid={`route-tab-${r.id}`}
-                onclick={() => selectRoute(r.id)}
-                title={r.name}
-                class={`w-8 h-7 rounded-lg text-[11px] font-extrabold transition cursor-pointer ${
-                  r.id === activeRouteId
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : isDark
-                      ? 'text-slate-300 hover:bg-white/10'
-                      : 'text-slate-600 hover:bg-slate-900/6'
-                }`}
-              >
-                {idx === 0 ? 'A' : 'B'}
-              </button>
-            {/each}
-          </div>
-        {/if}
+        {@render fsdPane()}
       </section>
-    {/if}
-
-    <!-- RIGHT / BOTTOM PANE: Full-Height Interactive Tesla Navigation Map -->
-    {#if layoutMode !== 'fsd'}
+    {:else}
       <section
         aria-label="Port Union Interactive Navigation Map"
-        class={`relative flex-1 min-h-0 overflow-hidden ${
-          layoutMode === 'split' ? 'h-[46%] md:h-full' : 'w-full h-full'
-        }`}
+        class="relative w-full h-full flex-1 min-h-0 overflow-hidden"
       >
-        <MapCanvas
-          routes={G2_ROUTES}
-          {activeRouteId}
-          {route}
-          {routeIndex}
-          {frame}
-          {world}
-          {cameraMode}
-          {mapTheme}
-          {cameraLocked}
-          onSelectRoute={selectRoute}
-          onChangeTheme={(theme) => (mapTheme = theme)}
-          onCycleCamera={cycleMapCamera}
-          onRecenter={() => {
-            if (cameraMode === 'overview') cameraMode = '3d-nav'
-            cameraLocked = true
-          }}
-          onUserPan={() => (cameraLocked = false)}
-          onSelectCheckpoint={jumpToCheckpoint}
-        />
-
-        <!-- Floating Tesla Turn-by-Turn Card (Top-Left of Map Pane) -->
-        <div class="pointer-events-none absolute top-3 left-3 z-20">
-          <TeslaNavCard
-            {frame}
-            {mapTheme}
-            onOpenRoadView={() => (roadViewExpanded = true)}
-          />
-        </div>
-
-        <!-- Compact Speed + Speed Limit Capsule when in Fullscreen Map-only mode -->
-        {#if layoutMode === 'map'}
-          <div class="pointer-events-none absolute left-3 bottom-3 z-20 flex items-center gap-2">
-            <div
-              data-testid="speed-limit-sign"
-              class="w-11 rounded-lg bg-white text-slate-950 border-2 border-slate-900 shadow-md flex flex-col items-center justify-center py-1 px-0.5"
-            >
-              <span class="text-[6px] font-black leading-none">MAXIMUM</span>
-              <span class="text-[18px] font-black font-mono-num leading-none mt-0.5">
-                {frame.speedLimitKmh}
-              </span>
-            </div>
-            <div
-              class={`px-3 py-1.5 rounded-xl border shadow-md backdrop-blur-xl flex items-baseline gap-1.5 ${
-                isDark
-                  ? 'bg-[#1a1f27]/92 text-white border-white/10'
-                  : 'bg-white/94 text-slate-900 border-slate-900/10'
-              }`}
-            >
-              <span data-testid="live-speed" class="text-2xl font-bold font-mono-num leading-none">
-                {frame.speedKmh}
-              </span>
-              <span class="text-[10px] font-bold uppercase opacity-60">km/h · {frame.gear}</span>
-            </div>
-          </div>
-        {/if}
+        {@render mapPane()}
       </section>
     {/if}
   </div>
@@ -532,14 +594,12 @@
     />
   {/if}
 
-  {#if activeQuizCheckpoint}
-    <QuizCard
-      checkpoint={activeQuizCheckpoint}
-      {mapTheme}
-      readinessPercent={readiness.percent}
-      onSubmitAnswer={submitQuizAnswer}
-    />
-  {/if}
+  <QuizCard
+    checkpoint={activeQuizCheckpoint}
+    {mapTheme}
+    readinessPercent={readiness.percent}
+    onSubmitAnswer={submitQuizAnswer}
+  />
 
   <ManeuverModal
     activeId={activeManeuverId}
