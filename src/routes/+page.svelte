@@ -6,8 +6,10 @@
     SegmentedControlItem,
   } from '@ui-sdk/svelte/segmented-control'
   import { useShortcut } from '@ui-sdk/svelte/shortcuts'
+  import { Toast, ToastDescription, ToastRegion, ToastTitle, toast } from '@ui-sdk/svelte/toast'
   import { Effect, Layer, ManagedRuntime } from 'effect'
   import { onDestroy, onMount } from 'svelte'
+  import CockpitCommandPalette from '$lib/components/CockpitCommandPalette.svelte'
   import ManeuverModal from '$lib/components/ManeuverModal.svelte'
   import MapCanvas from '$lib/components/MapCanvas.svelte'
   import QuizCard from '$lib/components/QuizCard.svelte'
@@ -18,6 +20,7 @@
   import TeslaTelemetryOverlay from '$lib/components/TeslaTelemetryOverlay.svelte'
   import WorldCanvas from '$lib/components/WorldCanvas.svelte'
   import { G2_ROUTES } from '$lib/data/routes'
+  import { buildCockpitCommandGroups, type CockpitCommandItem } from '$lib/domain/commands'
   import type { CameraMode, CockpitLayout, ManeuverGuideId, MapTheme } from '$lib/domain/schema'
   import { buildRouteIndex } from '$lib/engine/geo'
   import {
@@ -90,6 +93,7 @@
   let roadViewExpanded = $state(false)
   let activeManeuverId: ManeuverGuideId | null = $state(null)
   let drawerOpen = $state(false)
+  let commandPaletteOpen = $state(false)
   let isDesktop = $state(true)
 
   const isDark = $derived(mapTheme === 'night')
@@ -122,6 +126,22 @@
     simState.activeQuizCheckpointId
       ? (route.checkpoints.find((c) => c.id === simState.activeQuizCheckpointId) ?? null)
       : null,
+  )
+
+  const commandGroups = $derived(
+    buildCockpitCommandGroups({
+      routes: G2_ROUTES,
+      activeRoute: route,
+      activeCheckpointId: frame.activeCheckpoint.id,
+      isPlaying: simState.isPlaying,
+      speedMultiplier: simState.speedMultiplier,
+      layoutMode,
+      mapTheme,
+      playerVehicle,
+      fsdCameraStyle,
+      quizMode,
+      voiceEnabled,
+    }),
   )
 
   let lastSpokenCpId = ''
@@ -187,6 +207,9 @@
   }
 
   // Declarative modal- & input-aware keyboard shortcuts via @ui-sdk/svelte/shortcuts
+  useShortcut('mod+k', () => {
+    commandPaletteOpen = !commandPaletteOpen
+  })
   useShortcut('Space', () => togglePlay())
   useShortcut('ArrowRight', () => nextCheckpoint())
   useShortcut('ArrowLeft', () => prevCheckpoint())
@@ -332,6 +355,71 @@
           .pipe(Effect.orElseSucceed(() => simState))
       }),
     )
+  }
+
+  function showCockpitToast(title: string, description?: string) {
+    toast(title, { description, duration: 2200 })
+  }
+
+  function executeCockpitCommand(item: CockpitCommandItem) {
+    const action = item.action
+    switch (action.type) {
+      case 'jump-checkpoint':
+        jumpToCheckpoint(action.checkpointId)
+        showCockpitToast(item.label, item.subtitle)
+        break
+      case 'open-maneuver':
+        activeManeuverId = action.maneuverId
+        break
+      case 'select-route':
+        selectRoute(action.routeId)
+        showCockpitToast(item.label, item.subtitle)
+        break
+      case 'toggle-play':
+        togglePlay()
+        break
+      case 'restart':
+        restart(false)
+        showCockpitToast('Route Reset', `Back at 0 m on ${route.name}`)
+        break
+      case 'cycle-speed':
+        cycleSpeed()
+        showCockpitToast(`Playback Speed · ${simState.speedMultiplier}×`)
+        break
+      case 'set-layout':
+        layoutMode = action.layout
+        showCockpitToast(item.label)
+        break
+      case 'set-theme':
+        mapTheme = action.theme
+        if (action.theme === 'satellite' && layoutMode === 'fsd') layoutMode = 'split'
+        showCockpitToast(item.label)
+        break
+      case 'cycle-vehicle':
+        cycleVehicle()
+        showCockpitToast(
+          `Vehicle · ${playerVehicle === 'tesla' ? 'Tesla Model S' : playerVehicle === 'coupe' ? 'Pearl Coupe' : 'Midnight Sedan'}`,
+        )
+        break
+      case 'toggle-camera-style':
+        fsdCameraStyle = fsdCameraStyle === 'chase' ? 'driver' : 'chase'
+        showCockpitToast(`3D Camera · ${fsdCameraStyle === 'driver' ? 'Driver POV' : 'Chase Cam'}`)
+        break
+      case 'toggle-quiz':
+        quizMode = !quizMode
+        showCockpitToast(`Port Union Quiz Mode · ${quizMode ? 'ON' : 'OFF'}`)
+        break
+      case 'toggle-voice':
+        voiceEnabled = !voiceEnabled
+        showCockpitToast(`Voice Coach · ${voiceEnabled ? 'ON' : 'Muted'}`)
+        break
+      case 'toggle-road-view':
+        roadViewExpanded = !roadViewExpanded
+        break
+      case 'toggle-drawer':
+        drawerOpen = !drawerOpen
+        break
+    }
   }
 </script>
 
@@ -559,6 +647,7 @@
     onToggleVoice={() => (voiceEnabled = !voiceEnabled)}
     onToggleQuizMode={() => (quizMode = !quizMode)}
     onToggleDrawer={() => (drawerOpen = !drawerOpen)}
+    onOpenCommandPalette={() => (commandPaletteOpen = true)}
   />
 
   <!-- On-Demand Slide-Over Route Steps / Maneuvers / Pass Traps Drawer -->
@@ -607,4 +696,32 @@
     onSelect={(id) => (activeManeuverId = id)}
     onClose={() => (activeManeuverId = null)}
   />
+
+  <CockpitCommandPalette
+    open={commandPaletteOpen}
+    {mapTheme}
+    groups={commandGroups}
+    onClose={() => (commandPaletteOpen = false)}
+    onExecute={executeCockpitCommand}
+  />
+
+  <ToastRegion side="bottom" align="center" maxVisible={2} aria-label="Cockpit notifications">
+    {#snippet children(item)}
+      <Toast
+        data-testid="cockpit-toast"
+        class={`w-full rounded-xl border px-3.5 py-2.5 shadow-xl backdrop-blur-xl transition-all ${
+          isDark
+            ? 'bg-[#171c25]/96 text-slate-100 border-white/12'
+            : 'bg-slate-900/95 text-white border-slate-900/20'
+        }`}
+      >
+        <ToastTitle class="text-xs font-bold leading-snug">{item.title}</ToastTitle>
+        {#if item.description}
+          <ToastDescription class="text-[11px] text-slate-300 leading-snug mt-0.5">
+            {item.description}
+          </ToastDescription>
+        {/if}
+      </Toast>
+    {/snippet}
+  </ToastRegion>
 </main>

@@ -190,35 +190,71 @@
   inset: -6px 0;
 }
 
-/* Precision Scrubber Input */
-input[type='range'].sim-scrubber {
-  -webkit-appearance: none;
-  appearance: none;
-  background: transparent;
-  cursor: pointer;
+/* Route Progress Slider (@ui-sdk/svelte/slider) */
+[data-slot='slider-control'] {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-input[type='range'].sim-scrubber::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.28);
+[data-slot='slider-thumb'] {
+  transition:
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 140ms ease;
 }
 
-input[type='range'].sim-scrubber::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 999px;
-  background: #2563eb;
-  border: 2.5px solid #ffffff;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.35);
-  margin-top: -5px;
-  transition: transform 0.15s ease;
-}
-
-input[type='range'].sim-scrubber::-webkit-slider-thumb:hover {
+[data-slot='slider-thumb']:hover,
+[data-slot='slider-thumb'][data-dragging] {
   transform: scale(1.18);
+}
+
+[data-slot='slider-thumb']:has(:focus-visible) {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+/* Command Palette fuzzy match highlight */
+.command-palette-item mark {
+  background: rgba(37, 99, 235, 0.22);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+/* Non-intrusive Cockpit Toast Region (with full native [popover] UA reset) */
+[data-slot='toast-region'] {
+  position: fixed;
+  inset: auto auto 76px 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  width: min(22rem, calc(100vw - 1.5rem));
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+}
+
+@media (max-width: 767px) {
+  [data-slot='toast-region'] {
+    bottom: 108px;
+  }
+}
+
+[data-slot='toast-list'] {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+[data-slot='toast'] {
+  pointer-events: auto;
 }
 
 .custom-scroll::-webkit-scrollbar {

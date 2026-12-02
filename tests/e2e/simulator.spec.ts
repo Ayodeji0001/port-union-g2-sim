@@ -36,6 +36,36 @@ test.describe('Port Union G2 Simulator — Tesla v12 Split-Screen & 3-View Cockp
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('route-drawer')).toBeHidden()
 
+    // Phase 2: Command Palette (⌘K / button trigger, fuzzy search, Enter execution, Toast feedback, Escape close)
+    await page.getByTestId('command-palette-btn').click()
+    await expect(page.getByTestId('command-palette')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('command-palette')).toBeHidden()
+
+    await page.keyboard.press('ControlOrMeta+k')
+    await expect(page.getByTestId('command-palette')).toBeVisible()
+    await page.getByTestId('command-palette-input').fill('sheppard lane')
+    await expect(page.getByTestId('command-item-cp:r1-sheppard-lane')).toBeVisible()
+    await page.getByTestId('command-item-cp:r1-sheppard-lane').click()
+    await expect(page.getByTestId('command-palette')).toBeHidden()
+    await expect(page.getByTestId('nav-banner')).toContainText('Sheppard')
+    await expect(page.getByTestId('cockpit-toast').first()).toBeVisible()
+
+    // Phase 2: Accessible @ui-sdk/svelte/slider route scrubber seeks cleanly on both Desktop & Mobile
+    const activeScrubber = page
+      .getByTestId('route-scrubber-desktop')
+      .or(page.getByTestId('route-scrubber-mobile'))
+      .locator('[data-slot="slider-control"]:visible')
+      .first()
+    await expect(activeScrubber).toBeVisible()
+    const box = await activeScrubber.boundingBox()
+    expect(box).not.toBeNull()
+    if (box) {
+      // Click near 15% of the scrubber track to seek back into the residential segment
+      await page.mouse.click(box.x + box.width * 0.15, box.y + box.height / 2)
+      await expect(page.getByTestId('speed-limit-sign')).toContainText('40')
+    }
+
     const hasOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth + 1,
     )
