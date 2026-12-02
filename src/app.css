@@ -94,6 +94,102 @@
   animation: dash-flow 1.15s linear infinite;
 }
 
+/* ============================================================================
+   UI SDK (@ui-sdk/svelte) Headless Layout & Motion Primitives
+   ============================================================================ */
+[data-slot][hidden]:not([hidden='until-found']) {
+  display: none !important;
+}
+
+/* Native popover/top-layer margin reset so Floating positioning is pixel-exact */
+:is([data-slot='popover-content'], [data-slot='tooltip-content']) {
+  margin: 0;
+  outline: none;
+}
+
+/* Backdrop & modal viewport structural layers (with full native [popover] UA reset) */
+:is(
+  [data-slot='dialog-backdrop'],
+  [data-slot='alert-dialog-backdrop'],
+  [data-slot='drawer-backdrop']
+) {
+  position: fixed;
+  inset: 0;
+  z-index: 49;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+[data-slot='drawer-viewport'] {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+[data-slot='drawer-viewport'][data-side='right'] {
+  flex-direction: row;
+  align-items: stretch;
+}
+
+[data-slot='drawer-viewport'][data-side='right'] > * {
+  margin-left: auto;
+}
+
+[data-slot='drawer-viewport'] > * {
+  pointer-events: auto;
+}
+
+/* Smooth sliding indicator for SegmentedControl (Split/FSD/Map & Route A/B) */
+[data-slot='segmented-control-indicator'] {
+  position: absolute;
+  top: var(--segmented-control-indicator-top, 0px);
+  left: var(--segmented-control-indicator-left, 0px);
+  width: var(--segmented-control-indicator-width, 0px);
+  height: var(--segmented-control-indicator-height, 0px);
+  pointer-events: none;
+  transition:
+    top 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    left 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Resizable split-pane divider with comfortable pointer/touch hit target */
+[data-slot='resizable-handle'] {
+  position: relative;
+  z-index: 25;
+  flex-shrink: 0;
+  touch-action: none;
+  outline: none;
+}
+
+[data-slot='resizable-handle']::before {
+  position: absolute;
+  inset: 0 -6px;
+  content: '';
+}
+
+[data-slot='resizable-handle'][aria-orientation='horizontal']::before {
+  inset: -6px 0;
+}
+
 /* Precision Scrubber Input */
 input[type='range'].sim-scrubber {
   -webkit-appearance: none;

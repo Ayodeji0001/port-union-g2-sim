@@ -1,5 +1,11 @@
 <script lang="ts">
   import {
+    SegmentedControl,
+    SegmentedControlIndicator,
+    SegmentedControlItem,
+  } from '@ui-sdk/svelte/segmented-control'
+  import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from '@ui-sdk/svelte/tooltip'
+  import {
     Car,
     Columns2,
     GraduationCap,
@@ -70,6 +76,15 @@
   }: Props = $props()
 
   const isDark = $derived(mapTheme === 'night')
+  const tooltipClass = $derived(
+    `z-50 inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-semibold border shadow-lg backdrop-blur-xl pointer-events-none ${
+      isDark
+        ? 'bg-[#1a202c]/96 text-slate-100 border-white/12'
+        : 'bg-slate-900/95 text-white border-slate-900/20'
+    }`,
+  )
+  const shortcutChipClass =
+    'px-1 py-0.5 rounded bg-white/14 text-[9.5px] font-mono-num font-bold tracking-tight text-slate-200'
 
   function handleSliderInput(ev: Event) {
     const input = ev.currentTarget as HTMLInputElement
@@ -126,83 +141,104 @@
   </div>
 
   <!-- Main Single-Row Map-Native Control Bar -->
-  <div class="h-12 md:h-14 flex items-center justify-between gap-2 sm:gap-3">
+  <div class="h-12 md:h-14 flex items-center justify-between gap-1.5 sm:gap-3">
     <!-- Left: Transport + Speed + 3-View Layout Switcher -->
-    <div class="flex items-center gap-1.5">
-      <button
-        type="button"
-        data-testid="play-pause-btn"
-        onclick={onTogglePlay}
-        class="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-semibold text-xs shadow-xs cursor-pointer transition"
-      >
-        {#if isPlaying}
-          <Pause class="w-3.5 h-3.5 fill-current" />
-          <span>Pause</span>
-        {:else}
-          <Play class="w-3.5 h-3.5 fill-current" />
-          <span>{frame.progress > 0.99 ? 'Replay' : 'Drive'}</span>
-        {/if}
-      </button>
+    <div class="flex items-center gap-1 sm:gap-1.5 min-w-0">
+      <Tooltip delay={380} shortcut="Space">
+        <TooltipTrigger
+          data-testid="play-pause-btn"
+          onclick={onTogglePlay}
+          class="inline-flex items-center gap-1 sm:gap-1.5 h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-semibold text-xs shadow-xs cursor-pointer transition outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+        >
+          {#if isPlaying}
+            <Pause class="w-3.5 h-3.5 fill-current" />
+            <span>Pause</span>
+          {:else}
+            <Play class="w-3.5 h-3.5 fill-current" />
+            <span>{frame.progress > 0.99 ? 'Replay' : 'Drive'}</span>
+          {/if}
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={8} class={tooltipClass}>
+          <span>{isPlaying ? 'Pause simulation' : 'Start drive'}</span>
+          <TooltipShortcut class={shortcutChipClass} />
+        </TooltipContent>
+      </Tooltip>
 
-      <button
-        type="button"
-        onclick={onPrevCheckpoint}
-        aria-label="Previous checkpoint"
-        title="Previous checkpoint"
-        class={`hidden sm:flex w-8 h-8 rounded-lg items-center justify-center transition cursor-pointer ${
-          isDark
-            ? 'hover:bg-white/10 text-slate-300'
-            : 'hover:bg-slate-900/7 text-slate-600'
-        }`}
-      >
-        <SkipBack class="w-3.5 h-3.5" />
-      </button>
-      <button
-        type="button"
-        onclick={onNextCheckpoint}
-        aria-label="Next checkpoint"
-        title="Next checkpoint"
-        class={`hidden sm:flex w-8 h-8 rounded-lg items-center justify-center transition cursor-pointer ${
-          isDark
-            ? 'hover:bg-white/10 text-slate-300'
-            : 'hover:bg-slate-900/7 text-slate-600'
-        }`}
-      >
-        <SkipForward class="w-3.5 h-3.5" />
-      </button>
+      <Tooltip delay={380} shortcut="ArrowLeft">
+        <TooltipTrigger
+          onclick={onPrevCheckpoint}
+          aria-label="Previous checkpoint"
+          class={`hidden sm:flex w-8 h-8 rounded-lg items-center justify-center transition cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+            isDark
+              ? 'hover:bg-white/10 text-slate-300'
+              : 'hover:bg-slate-900/7 text-slate-600'
+          }`}
+        >
+          <SkipBack class="w-3.5 h-3.5" />
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={8} class={tooltipClass}>
+          <span>Previous step</span>
+          <TooltipShortcut class={shortcutChipClass} />
+        </TooltipContent>
+      </Tooltip>
 
-      <button
-        type="button"
-        data-testid="speed-mult-btn"
-        onclick={onCycleSpeed}
-        title="Playback speed"
-        class={`h-8 px-2.5 rounded-lg text-[11px] font-mono-num font-bold border transition cursor-pointer ${
-          isDark
-            ? 'bg-white/6 hover:bg-white/12 text-slate-100 border-white/10'
-            : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-900/10 shadow-2xs'
-        }`}
-      >
-        {speedMultiplier}×
-      </button>
+      <Tooltip delay={380} shortcut="ArrowRight">
+        <TooltipTrigger
+          onclick={onNextCheckpoint}
+          aria-label="Next checkpoint"
+          class={`hidden sm:flex w-8 h-8 rounded-lg items-center justify-center transition cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+            isDark
+              ? 'hover:bg-white/10 text-slate-300'
+              : 'hover:bg-slate-900/7 text-slate-600'
+          }`}
+        >
+          <SkipForward class="w-3.5 h-3.5" />
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={8} class={tooltipClass}>
+          <span>Next step</span>
+          <TooltipShortcut class={shortcutChipClass} />
+        </TooltipContent>
+      </Tooltip>
 
-      <!-- Unified 3-View Layout Switcher: Split | FSD | Map -->
-      <div
-        class={`flex items-center rounded-xl p-0.5 border ${
+      <Tooltip delay={380}>
+        <TooltipTrigger
+          data-testid="speed-mult-btn"
+          onclick={onCycleSpeed}
+          class={`h-8 px-2 sm:px-2.5 rounded-lg text-[11px] font-mono-num font-bold border transition cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+            isDark
+              ? 'bg-white/6 hover:bg-white/12 text-slate-100 border-white/10'
+              : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-900/10 shadow-2xs'
+          }`}
+        >
+          {speedMultiplier}×
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={8} class={tooltipClass}>
+          <span>Cycle playback speed</span>
+        </TooltipContent>
+      </Tooltip>
+
+      <!-- Accessible 3-View Layout Switcher with Smooth Sliding Indicator: Split | FSD | Map -->
+      <SegmentedControl
+        value={layoutMode}
+        onValueChange={(next) => {
+          if (next === 'split' || next === 'fsd' || next === 'map') onChangeLayout(next)
+        }}
+        loop={true}
+        aria-label="Tesla display view mode"
+        class={`relative flex items-center rounded-xl p-0.5 border ${
           isDark
             ? 'bg-white/6 border-white/10'
             : 'bg-slate-900/[0.045] border-slate-900/10'
         }`}
-        role="group"
-        aria-label="Tesla display view mode"
       >
-        <button
-          type="button"
+        <SegmentedControlIndicator class="rounded-lg bg-blue-600 shadow-xs" />
+        <SegmentedControlItem
+          value="split"
           data-testid="layout-split-btn"
-          onclick={() => onChangeLayout('split')}
-          title="Tesla Split-Screen (3D FSD + Navigation Map)"
-          class={`inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[10.5px] font-semibold transition cursor-pointer ${
+          title="Split-Screen (3D FSD + Navigation Map) · V"
+          class={`relative z-10 inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[10.5px] font-semibold transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
             layoutMode === 'split'
-              ? 'bg-blue-600 text-white shadow-xs'
+              ? 'text-white'
               : isDark
                 ? 'text-slate-400 hover:text-white'
                 : 'text-slate-600 hover:text-slate-950'
@@ -210,15 +246,14 @@
         >
           <Columns2 class="w-3.5 h-3.5" />
           <span class="hidden sm:inline">Split</span>
-        </button>
-        <button
-          type="button"
+        </SegmentedControlItem>
+        <SegmentedControlItem
+          value="fsd"
           data-testid="layout-fsd-btn"
-          onclick={() => onChangeLayout('fsd')}
-          title="Fullscreen 3D Tesla FSD Visualization"
-          class={`inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[10.5px] font-semibold transition cursor-pointer ${
+          title="Fullscreen 3D FSD View · V"
+          class={`relative z-10 inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[10.5px] font-semibold transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
             layoutMode === 'fsd'
-              ? 'bg-blue-600 text-white shadow-xs'
+              ? 'text-white'
               : isDark
                 ? 'text-slate-400 hover:text-white'
                 : 'text-slate-600 hover:text-slate-950'
@@ -226,15 +261,14 @@
         >
           <Car class="w-3.5 h-3.5" />
           <span class="hidden sm:inline">FSD</span>
-        </button>
-        <button
-          type="button"
+        </SegmentedControlItem>
+        <SegmentedControlItem
+          value="map"
           data-testid="layout-map-btn"
-          onclick={() => onChangeLayout('map')}
-          title="Fullscreen Navigation Map"
-          class={`inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[10.5px] font-semibold transition cursor-pointer ${
+          title="Fullscreen Navigation Map · V"
+          class={`relative z-10 inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[10.5px] font-semibold transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
             layoutMode === 'map'
-              ? 'bg-blue-600 text-white shadow-xs'
+              ? 'text-white'
               : isDark
                 ? 'text-slate-400 hover:text-white'
                 : 'text-slate-600 hover:text-slate-950'
@@ -242,8 +276,8 @@
         >
           <MapIcon class="w-3.5 h-3.5" />
           <span class="hidden sm:inline">Map</span>
-        </button>
-      </div>
+        </SegmentedControlItem>
+      </SegmentedControl>
     </div>
 
     <!-- Center: Desktop Precision Route Scrubber with Checkpoint Markers -->
@@ -309,7 +343,7 @@
     </div>
 
     <!-- Right: Vehicle Picker + Day/Dark + Voice + Quiz + Steps -->
-    <div class="flex items-center gap-1.5">
+    <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
       <button
         type="button"
         data-testid="vehicle-switch-btn"
@@ -382,7 +416,7 @@
         <GraduationCap class="w-3.5 h-3.5" />
         <span class="hidden sm:inline">Quiz</span>
         {#if quizMode}
-          <span class="text-[10px] font-mono-num">{readinessPercent}%</span>
+          <span class="hidden sm:inline text-[10px] font-mono-num">{readinessPercent}%</span>
         {/if}
       </button>
 

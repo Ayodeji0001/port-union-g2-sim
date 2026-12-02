@@ -1,9 +1,16 @@
 <script lang="ts">
+  import {
+    AlertDialog,
+    AlertDialogBackdrop,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogTitle,
+  } from '@ui-sdk/svelte/alert-dialog'
   import { CheckCircle2, GraduationCap, XCircle } from 'lucide-svelte'
   import type { MapTheme, RouteCheckpoint } from '$lib/domain/schema'
 
   interface Props {
-    checkpoint: RouteCheckpoint
+    checkpoint: RouteCheckpoint | null
     mapTheme: MapTheme
     readinessPercent: number
     onSubmitAnswer: (selectedIndex: 0 | 1 | 2) => void
@@ -14,7 +21,7 @@
   const isDark = $derived(mapTheme === 'night')
   let chosen: 0 | 1 | 2 | null = $state(null)
 
-  const quiz = $derived(checkpoint.quiz)
+  const quiz = $derived(checkpoint?.quiz)
   const isCorrect = $derived(chosen !== null && quiz !== undefined && chosen === quiz.correctIndex)
 
   function pick(idx: 0 | 1 | 2) {
@@ -30,16 +37,15 @@
   }
 </script>
 
-{#if quiz}
-  <div
-    data-testid="quiz-overlay"
-    class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm p-3 sm:p-4"
-  >
-    <div
-      class={`w-full max-w-lg rounded-xl shadow-2xl border overflow-hidden ${
+<AlertDialog open={Boolean(checkpoint && quiz)} dismissible={false}>
+  {#if checkpoint && quiz}
+    <AlertDialogBackdrop class="bg-slate-950/60 backdrop-blur-sm" />
+    <AlertDialogContent
+      data-testid="quiz-overlay"
+      class={`fixed inset-0 m-auto z-50 h-fit max-h-[90dvh] w-[min(32rem,calc(100%-1.5rem))] rounded-xl shadow-2xl border overflow-y-auto outline-none ${
         isDark
-          ? 'bg-[#161b23]/96 text-slate-100 border-white/12'
-          : 'bg-white/96 text-slate-900 border-slate-900/10'
+          ? 'bg-[#161b23]/98 text-slate-100 border-white/12'
+          : 'bg-white/98 text-slate-900 border-slate-900/10'
       }`}
     >
       <div
@@ -54,12 +60,16 @@
             <GraduationCap class="w-4 h-4" />
           </div>
           <div class="min-w-0">
-            <div class="text-[10px] font-bold uppercase tracking-[0.06em] text-blue-600 dark:text-blue-400">
+            <AlertDialogTitle
+              class="text-[10px] font-bold uppercase tracking-[0.06em] text-blue-600 dark:text-blue-400"
+            >
               Examiner Check · {checkpoint.street}
-            </div>
-            <div class={`text-xs truncate ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+            </AlertDialogTitle>
+            <AlertDialogDescription
+              class={`text-xs truncate ${isDark ? 'text-slate-300' : 'text-slate-600'}`}
+            >
               {checkpoint.instruction}
-            </div>
+            </AlertDialogDescription>
           </div>
         </div>
         <span
@@ -146,6 +156,6 @@
           </button>
         {/if}
       </div>
-    </div>
-  </div>
-{/if}
+    </AlertDialogContent>
+  {/if}
+</AlertDialog>
