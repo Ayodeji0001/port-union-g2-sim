@@ -10,54 +10,29 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+    font-family:
+      'Geist', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
   }
 }
 
+/* Tabular proportional numerals in Geist — crisp instrument precision without coding-font harshness */
 .font-mono-num {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-family: inherit;
   font-variant-numeric: tabular-nums;
-}
-
-/* Liquid Glass Surfaces */
-.glass-light {
-  background: rgba(255, 255, 255, 0.84);
-  backdrop-filter: blur(22px) saturate(180%);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
-  box-shadow:
-    0 10px 30px -8px rgba(15, 23, 42, 0.18),
-    0 2px 6px -1px rgba(15, 23, 42, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.75);
-}
-
-.glass-dark {
-  background: rgba(15, 23, 42, 0.78);
-  backdrop-filter: blur(22px) saturate(180%);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
-  box-shadow:
-    0 14px 36px -8px rgba(2, 6, 23, 0.55),
-    0 2px 8px -1px rgba(2, 6, 23, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
-}
-
-.nav-banner-glass {
-  background: linear-gradient(155deg, rgba(5, 122, 85, 0.96) 0%, rgba(4, 93, 66, 0.97) 100%);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  box-shadow:
-    0 18px 38px -10px rgba(4, 78, 56, 0.45),
-    0 4px 12px -2px rgba(2, 6, 23, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  font-feature-settings: 'tnum' 1, 'cv05' 1;
 }
 
 @keyframes signal-blink {
   0%, 46% {
     opacity: 1;
-    filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.95));
+    filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.75));
   }
   52%, 100% {
-    opacity: 0.08;
+    opacity: 0.14;
     filter: none;
   }
 }
@@ -69,7 +44,7 @@
 @keyframes nav-halo {
   0% {
     transform: scale(0.75);
-    opacity: 0.55;
+    opacity: 0.45;
   }
   100% {
     transform: scale(1.75);
@@ -171,7 +146,7 @@
     height 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Resizable split-pane divider with comfortable pointer/touch hit target */
+/* Resizable split-pane hairline divider with generous pointer/touch hit target */
 [data-slot='resizable-handle'] {
   position: relative;
   z-index: 25;
@@ -182,15 +157,15 @@
 
 [data-slot='resizable-handle']::before {
   position: absolute;
-  inset: 0 -6px;
+  inset: 0 -7px;
   content: '';
 }
 
 [data-slot='resizable-handle'][aria-orientation='horizontal']::before {
-  inset: -6px 0;
+  inset: -7px 0;
 }
 
-/* Route Progress Slider (@ui-sdk/svelte/slider) */
+/* Hairline Route Progress Slider (@ui-sdk/svelte/slider) */
 [data-slot='slider-control'] {
   touch-action: none;
   user-select: none;
@@ -199,35 +174,35 @@
 
 [data-slot='slider-thumb'] {
   transition:
-    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 140ms ease;
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 150ms ease;
 }
 
 [data-slot='slider-thumb']:hover,
 [data-slot='slider-thumb'][data-dragging] {
-  transform: scale(1.18);
+  transform: scale(1.22);
 }
 
 [data-slot='slider-thumb']:has(:focus-visible) {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid currentColor;
   outline-offset: 2px;
 }
 
-/* Command Palette fuzzy match highlight */
+/* Command Palette subtle match highlight */
 .command-palette-item mark {
-  background: rgba(37, 99, 235, 0.22);
+  background: rgba(120, 120, 128, 0.22);
   color: inherit;
   border-radius: 3px;
   padding: 0 2px;
 }
 
-/* Non-intrusive Cockpit Toast Region (with full native [popover] UA reset) */
+/* Quiet Cockpit Toast Region (with full native [popover] UA reset) */
 [data-slot='toast-region'] {
   position: fixed;
   inset: auto auto 76px 50%;
   transform: translateX(-50%);
   z-index: 60;
-  width: min(22rem, calc(100vw - 1.5rem));
+  width: min(21rem, calc(100vw - 1.5rem));
   max-width: none;
   margin: 0;
   padding: 0;
@@ -239,7 +214,7 @@
 
 @media (max-width: 767px) {
   [data-slot='toast-region'] {
-    bottom: 108px;
+    bottom: 104px;
   }
 }
 
@@ -258,35 +233,33 @@
 }
 
 .custom-scroll::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 4px;
+  height: 4px;
 }
 .custom-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
 .custom-scroll::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.38);
+  background: rgba(128, 128, 134, 0.32);
   border-radius: 999px;
 }
 
-/* Tuck MapLibre attribution ultra-cleanly */
+/* Whisper-quiet MapLibre attribution */
 .maplibregl-ctrl-attrib {
   font-size: 9px !important;
-  opacity: 0.65;
-  background: rgba(15, 23, 42, 0.45) !important;
-  color: rgba(241, 245, 249, 0.85) !important;
-  backdrop-filter: blur(8px);
-  border-radius: 999px !important;
-  padding: 1px 6px !important;
-  margin: 0 6px 4px 0 !important;
+  opacity: 0.48;
+  background: transparent !important;
+  color: inherit !important;
+  padding: 0 6px 2px 0 !important;
+  margin: 0 !important;
 }
 .maplibregl-ctrl-attrib a {
-  color: rgba(241, 245, 249, 0.9) !important;
+  color: inherit !important;
 }
 
 .pt-safe {
   padding-top: max(env(safe-area-inset-top), 12px);
 }
 .pb-safe {
-  padding-bottom: max(env(safe-area-inset-bottom), 12px);
+  padding-bottom: max(env(safe-area-inset-bottom), 10px);
 }

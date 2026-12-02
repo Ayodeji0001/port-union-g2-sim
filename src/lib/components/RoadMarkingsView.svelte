@@ -385,54 +385,51 @@
       if (!next) onToggleExpand()
     }}
   >
-    <DialogBackdrop class="bg-slate-950/60 backdrop-blur-sm" />
+    <DialogBackdrop class="bg-black/50 backdrop-blur-md" />
     <DialogContent
       data-testid="road-markings-modal"
-      class={`fixed inset-0 m-auto z-50 w-[min(36rem,calc(100%-1rem))] h-fit max-h-[90dvh] rounded-xl border shadow-2xl overflow-hidden flex flex-col outline-none ${
+      class={`fixed inset-0 m-auto z-50 w-[min(36rem,calc(100%-1.5rem))] h-fit max-h-[90dvh] rounded-2xl border shadow-2xl overflow-hidden flex flex-col outline-none backdrop-blur-2xl ${
         isDark
-          ? 'bg-[#141922] text-slate-100 border-white/10'
-          : 'bg-[#f8fafc] text-slate-900 border-slate-900/12'
+          ? 'bg-[#111113]/96 text-white border-white/[0.09]'
+          : 'bg-white/96 text-neutral-950 border-black/[0.08]'
       }`}
     >
       <div
-        class={`flex items-center justify-between px-4 py-3 border-b ${
-          isDark ? 'border-white/10 bg-[#19202c]' : 'border-slate-900/10 bg-white'
+        class={`flex items-center justify-between px-5 py-4 border-b ${
+          isDark ? 'border-white/[0.07]' : 'border-black/[0.06]'
         }`}
       >
         <div class="min-w-0">
-          <div class="flex items-center gap-2">
-            <span
-              class={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                isDark ? 'bg-emerald-500/20 text-emerald-300' : 'bg-emerald-100 text-emerald-800'
-              }`}
-            >
-              Live Road Markings
-            </span>
-            <span class={`text-[11px] font-mono-num ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+          <div class="flex items-center gap-2 text-[11.5px]">
+            <span class={isDark ? 'text-white/45' : 'text-neutral-500'}>Road Markings</span>
+            <span class={isDark ? 'text-white/25' : 'text-neutral-300'}>·</span>
+            <span class={`font-mono-num ${isDark ? 'text-white/55' : 'text-neutral-500'}`}>
               {frame.speedKmh} / {frame.speedLimitKmh} km/h
             </span>
           </div>
-          <DialogTitle class="text-sm sm:text-base font-bold truncate mt-0.5">
+          <DialogTitle class="text-[15px] font-medium tracking-[-0.015em] truncate mt-0.5">
             {checkpoint.instruction}
           </DialogTitle>
         </div>
         <DialogClose
           aria-label="Close road markings view"
-          class={`p-2 rounded-lg cursor-pointer transition ${
+          class={`w-8 h-8 rounded-xl flex items-center justify-center cursor-pointer transition ${
             isDark
-              ? 'bg-white/10 hover:bg-white/15 text-slate-300'
-              : 'bg-slate-900/5 hover:bg-slate-900/10 text-slate-600'
+              ? 'hover:bg-white/[0.08] text-white/50 hover:text-white'
+              : 'hover:bg-black/[0.05] text-neutral-400 hover:text-neutral-950'
           }`}
         >
-          <X class="w-4 h-4" />
+          <X class="w-4 h-4 stroke-[1.75]" />
         </DialogClose>
       </div>
 
-      <div class="p-4 space-y-3 overflow-y-auto custom-scroll">
+      <div class="p-5 space-y-3.5 overflow-y-auto custom-scroll">
         {@render roadDiagram('h-52 sm:h-60')}
 
         <div class="flex items-center justify-between gap-2 flex-wrap">
-          <span class={`text-xs font-medium ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>{checkpoint.street}</span>
+          <span class={`text-[12.5px] ${isDark ? 'text-white/55' : 'text-neutral-500'}`}>
+            {checkpoint.street}
+          </span>
           <div class="flex items-center gap-1.5">
             {#if onSwitchToSatellite && mapTheme !== 'satellite'}
               <button
@@ -441,65 +438,71 @@
                   onSwitchToSatellite()
                   onToggleExpand()
                 }}
-                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer transition"
+                class={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-medium cursor-pointer transition ${
+                  isDark
+                    ? 'bg-white hover:bg-neutral-200 text-neutral-950'
+                    : 'bg-neutral-950 hover:bg-neutral-800 text-white'
+                }`}
               >
-                <Satellite class="w-3.5 h-3.5" />
-                View 8cm Real Road
+                <Satellite class="w-3.5 h-3.5 stroke-[1.75]" />
+                <span>8 cm Aerial</span>
               </button>
             {/if}
             <button
               type="button"
               onclick={() => (showMistake = !showMistake)}
-              class={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition ${
+              class={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-medium border cursor-pointer transition ${
                 showMistake
                   ? isDark
-                    ? 'bg-red-500/15 border-red-500/40 text-red-300'
-                    : 'bg-red-50 border-red-300 text-red-700'
+                    ? 'bg-red-500/12 border-red-500/25 text-red-300'
+                    : 'bg-red-50 border-red-500/25 text-red-700'
                   : isDark
-                    ? 'bg-white/5 border-white/10 text-slate-300'
-                    : 'bg-white border-slate-900/12 text-slate-700'
+                    ? 'bg-white/[0.05] border-white/[0.08] text-white/70'
+                    : 'bg-black/[0.03] border-black/[0.08] text-neutral-700'
               }`}
             >
-              <Eye class="w-3.5 h-3.5" />
-              {showMistake ? 'Showing Fail Traps' : 'Show Fail Traps'}
+              <Eye class="w-3.5 h-3.5 stroke-[1.75]" />
+              <span>{showMistake ? 'Fail Traps On' : 'Show Fail Traps'}</span>
             </button>
           </div>
         </div>
 
         <div class="grid sm:grid-cols-2 gap-2.5">
           <div
-            class={`rounded-xl border p-3 ${
+            class={`rounded-xl border p-3.5 ${
               isDark
-                ? 'bg-emerald-500/10 border-emerald-500/30'
-                : 'bg-emerald-50/90 border-emerald-200'
+                ? 'bg-emerald-500/[0.07] border-emerald-500/20'
+                : 'bg-emerald-50/75 border-emerald-600/20'
             }`}
           >
             <div
-              class={`flex items-center gap-1.5 text-xs font-bold mb-1 ${
+              class={`flex items-center gap-1.5 text-[12px] font-medium mb-1 ${
                 isDark ? 'text-emerald-300' : 'text-emerald-800'
               }`}
             >
-              <CheckCircle2 class="w-3.5 h-3.5 shrink-0" />
-              Ideal Lane & Marking Rule
+              <CheckCircle2 class="w-3.5 h-3.5 stroke-[1.75] shrink-0" />
+              <span>Ideal Lane & Marking Rule</span>
             </div>
-            <p class={`text-xs leading-relaxed ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+            <p class={`text-[12px] leading-relaxed ${isDark ? 'text-white/75' : 'text-neutral-700'}`}>
               {checkpoint.laneRuleSummary}
             </p>
           </div>
           <div
-            class={`rounded-xl border p-3 ${
-              isDark ? 'bg-red-500/10 border-red-500/30' : 'bg-red-50/90 border-red-200'
+            class={`rounded-xl border p-3.5 ${
+              isDark
+                ? 'bg-red-500/[0.07] border-red-500/20'
+                : 'bg-red-50/75 border-red-500/20'
             }`}
           >
             <div
-              class={`flex items-center gap-1.5 text-xs font-bold mb-1 ${
+              class={`flex items-center gap-1.5 text-[12px] font-medium mb-1 ${
                 isDark ? 'text-red-300' : 'text-red-800'
               }`}
             >
-              <AlertTriangle class="w-3.5 h-3.5 shrink-0" />
-              Common Port Union Mistake
+              <AlertTriangle class="w-3.5 h-3.5 stroke-[1.75] shrink-0" />
+              <span>Common Port Union Mistake</span>
             </div>
-            <p class={`text-xs leading-relaxed ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+            <p class={`text-[12px] leading-relaxed ${isDark ? 'text-white/75' : 'text-neutral-700'}`}>
               {checkpoint.laneMistakeNote}
             </p>
           </div>

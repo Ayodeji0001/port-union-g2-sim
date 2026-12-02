@@ -446,9 +446,9 @@
     onOpenManeuver={(id) => (activeManeuverId = id)}
   />
 
-  <!-- In Fullscreen FSD mode, keep Turn Card + Route A/B cleanly anchored without clutter -->
+  <!-- In Fullscreen 3D mode, anchor Turn Card + Route A/B cleanly above the floating dock -->
   {#if layoutMode === 'fsd'}
-    <div class="pointer-events-none absolute left-3 sm:left-4 bottom-3 sm:bottom-4 z-20">
+    <div class="pointer-events-none absolute left-3.5 sm:left-5 bottom-[106px] md:bottom-[76px] z-20">
       <TeslaNavCard
         {frame}
         {mapTheme}
@@ -463,22 +463,28 @@
       }}
       loop={true}
       aria-label="Port Union route switcher"
-      class={`pointer-events-auto absolute right-3 sm:right-4 bottom-3 sm:bottom-4 z-20 flex p-1 rounded-xl border shadow-md backdrop-blur-xl ${
-        isDark ? 'bg-[#1a1f27]/92 border-white/10' : 'bg-white/94 border-slate-900/10'
+      class={`pointer-events-auto absolute right-3.5 sm:right-5 bottom-[106px] md:bottom-[76px] z-20 flex p-1 rounded-xl border backdrop-blur-2xl ${
+        isDark
+          ? 'bg-[#111113]/85 border-white/[0.08] shadow-lg'
+          : 'bg-white/88 border-black/[0.08] shadow-sm'
       }`}
     >
-      <SegmentedControlIndicator class="rounded-lg bg-blue-600 shadow-xs" />
+      <SegmentedControlIndicator
+        class={`rounded-lg ${isDark ? 'bg-white' : 'bg-neutral-950'}`}
+      />
       {#each G2_ROUTES as r, idx}
         <SegmentedControlItem
           value={r.id}
           data-testid={`route-tab-${r.id}`}
           title={r.name}
-          class={`relative z-10 w-8 h-7 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+          class={`relative z-10 w-8 h-7 rounded-lg text-[12px] font-medium transition-colors cursor-pointer outline-none ${
             r.id === activeRouteId
-              ? 'text-white'
+              ? isDark
+                ? 'text-neutral-950'
+                : 'text-white'
               : isDark
-                ? 'text-slate-300 hover:text-white'
-                : 'text-slate-600 hover:text-slate-950'
+                ? 'text-white/55 hover:text-white'
+                : 'text-neutral-500 hover:text-neutral-950'
           }`}
         >
           {idx === 0 ? 'A' : 'B'}
@@ -510,8 +516,8 @@
     onSelectCheckpoint={jumpToCheckpoint}
   />
 
-  <!-- Floating Tesla Turn-by-Turn Card (Top-Left of Map Pane) -->
-  <div class="pointer-events-none absolute top-3 left-3 z-20">
+  <!-- Quiet Turn-by-Turn Card (Top-Left of Map Pane) -->
+  <div class="pointer-events-none absolute top-3.5 left-3.5 sm:top-4 sm:left-4 z-20">
     <TeslaNavCard
       {frame}
       {mapTheme}
@@ -519,38 +525,40 @@
     />
   </div>
 
-  <!-- Compact Speed + Speed Limit Capsule when in Fullscreen Map-only mode -->
+  <!-- Minimal Floating Speed + Limit when in Fullscreen Map-only mode -->
   {#if layoutMode === 'map'}
-    <div class="pointer-events-none absolute left-3 bottom-3 z-20 flex items-center gap-2">
+    <div class="pointer-events-none absolute left-3.5 sm:left-5 bottom-[106px] md:bottom-[76px] z-20 flex items-center gap-2.5">
       <div
         data-testid="speed-limit-sign"
-        class="w-11 rounded-lg bg-white text-slate-950 border-2 border-slate-900 shadow-md flex flex-col items-center justify-center py-1 px-0.5"
+        class="w-11 rounded-lg bg-white text-neutral-950 border border-neutral-900/80 shadow-xs flex flex-col items-center justify-center py-1 px-0.5"
       >
-        <span class="text-[6px] font-black leading-none">MAXIMUM</span>
-        <span class="text-[18px] font-black font-mono-num leading-none mt-0.5">
+        <span class="text-[6.5px] font-medium tracking-[0.08em] leading-none text-neutral-600">
+          MAX
+        </span>
+        <span class="text-[18px] font-semibold font-mono-num leading-none tracking-tight mt-0.5">
           {frame.speedLimitKmh}
         </span>
       </div>
       <div
-        class={`px-3 py-1.5 rounded-xl border shadow-md backdrop-blur-xl flex items-baseline gap-1.5 ${
+        class={`px-3.5 py-2 rounded-2xl border backdrop-blur-2xl flex items-baseline gap-1.5 ${
           isDark
-            ? 'bg-[#1a1f27]/92 text-white border-white/10'
-            : 'bg-white/94 text-slate-900 border-slate-900/10'
+            ? 'bg-[#111113]/85 text-white border-white/[0.08]'
+            : 'bg-white/88 text-neutral-950 border-black/[0.08] shadow-sm'
         }`}
       >
-        <span data-testid="live-speed" class="text-2xl font-bold font-mono-num leading-none">
+        <span data-testid="live-speed" class="text-2xl font-light font-mono-num leading-none tracking-tight">
           {frame.speedKmh}
         </span>
-        <span class="text-[10px] font-bold uppercase opacity-60">km/h · {frame.gear}</span>
+        <span class="text-[11px] font-normal opacity-50">km/h · {frame.gear}</span>
       </div>
     </div>
   {/if}
 {/snippet}
 
-<!-- Authentic Tesla v12 Center Touchscreen Architecture: Resizable Split FSD + Interactive Map + Bottom OS Dock -->
+<!-- Full-Bleed Minimalist Spatial Cockpit: Hairline Resizable Split + Floating Capsule Dock -->
 <main
   class={`relative flex flex-col w-full h-[100dvh] overflow-hidden transition-colors duration-300 ${
-    isDark ? 'bg-[#13171f]' : 'bg-[#e6ebf1]'
+    isDark ? 'bg-[#0a0a0b]' : 'bg-[#f6f6f4]'
   }`}
 >
   <div class="relative flex-1 min-h-0 flex overflow-hidden">
@@ -566,7 +574,7 @@
             defaultSize={isDesktop ? 44 : 54}
             minSize={26}
             maxSize={74}
-            aria-label="Tesla 3D Driving Visualization"
+            aria-label="3D Driving Visualization"
             class="relative min-h-0 min-w-0 overflow-hidden"
           >
             {@render fsdPane()}
@@ -576,21 +584,17 @@
             data-testid="split-resize-handle"
             aria-label="Resize 3D cockpit and navigation map"
             class={`group flex items-center justify-center transition-colors ${
-              isDesktop ? 'w-1.5 cursor-col-resize' : 'h-1.5 cursor-row-resize'
+              isDesktop ? 'w-px cursor-col-resize' : 'h-px cursor-row-resize'
             } ${
               isDark
-                ? 'bg-white/10 hover:bg-blue-500/80 data-[dragging]:bg-blue-500 focus-visible:bg-blue-500'
-                : 'bg-slate-900/10 hover:bg-blue-600/80 data-[dragging]:bg-blue-600 focus-visible:bg-blue-600'
+                ? 'bg-white/[0.08] hover:bg-white/40 data-[dragging]:bg-white/60 focus-visible:bg-white/60'
+                : 'bg-black/[0.08] hover:bg-black/35 data-[dragging]:bg-black/50 focus-visible:bg-black/50'
             }`}
           >
             <span
-              class={`rounded-full transition-colors ${
-                isDesktop ? 'w-0.5 h-8' : 'h-0.5 w-8'
-              } ${
-                isDark
-                  ? 'bg-white/35 group-hover:bg-white'
-                  : 'bg-slate-500/50 group-hover:bg-white'
-              }`}
+              class={`rounded-full opacity-0 group-hover:opacity-100 group-data-[dragging]:opacity-100 transition-opacity ${
+                isDesktop ? 'w-[3px] h-7' : 'h-[3px] w-7'
+              } ${isDark ? 'bg-white/70' : 'bg-neutral-900/60'}`}
             ></span>
           </ResizableHandle>
 
@@ -608,7 +612,7 @@
       {/key}
     {:else if layoutMode === 'fsd'}
       <section
-        aria-label="Tesla 3D Driving Visualization"
+        aria-label="3D Driving Visualization"
         class="relative w-full h-full flex-1 min-h-0 overflow-hidden"
       >
         {@render fsdPane()}
@@ -709,15 +713,15 @@
     {#snippet children(item)}
       <Toast
         data-testid="cockpit-toast"
-        class={`w-full rounded-xl border px-3.5 py-2.5 shadow-xl backdrop-blur-xl transition-all ${
+        class={`w-full rounded-xl border px-3.5 py-2.5 shadow-xl backdrop-blur-2xl transition-all ${
           isDark
-            ? 'bg-[#171c25]/96 text-slate-100 border-white/12'
-            : 'bg-slate-900/95 text-white border-slate-900/20'
+            ? 'bg-[#141416]/94 text-white border-white/[0.09]'
+            : 'bg-neutral-950/94 text-white border-black/10'
         }`}
       >
-        <ToastTitle class="text-xs font-bold leading-snug">{item.title}</ToastTitle>
+        <ToastTitle class="text-[12.5px] font-medium leading-snug">{item.title}</ToastTitle>
         {#if item.description}
-          <ToastDescription class="text-[11px] text-slate-300 leading-snug mt-0.5">
+          <ToastDescription class="text-[11.5px] text-white/55 leading-snug mt-0.5">
             {item.description}
           </ToastDescription>
         {/if}

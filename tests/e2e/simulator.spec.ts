@@ -71,9 +71,13 @@ test.describe('Port Union G2 Simulator — Tesla v12 Split-Screen & 3-View Cockp
     )
     expect(hasOverflow).toBe(false)
 
-    // Toggle Tesla Day <-> Tesla Dark lighting cleanly
+    // Toggle Day <-> Dark lighting cleanly via the minimalist Controls Popover (with Escape close)
+    await page.getByTestId('cockpit-settings-btn').click()
+    await expect(page.getByTestId('cockpit-settings-menu')).toBeVisible()
     await page.getByTestId('lighting-toggle-btn').click()
     await page.getByTestId('lighting-toggle-btn').click()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('cockpit-settings-menu')).toBeHidden()
 
     // Jump to Durnford Rd South Three-Point Turn (next stop is northbound up Durnford to Sheppard Ave E), then Sheppard Ave E
     await page.getByTestId('drawer-toggle-btn').click()
@@ -91,31 +95,37 @@ test.describe('Port Union G2 Simulator — Tesla v12 Split-Screen & 3-View Cockp
     await expect(page.getByTestId('live-speed')).toHaveText('0')
 
     // Regression: Final Park shows Replay and clicking Replay starts immediately while preserving speed
+    await page.getByTestId('cockpit-settings-btn').click()
     await page.getByTestId('speed-mult-btn').click() // 1.5x
+    await page.keyboard.press('Escape')
     await page.getByTestId('drawer-toggle-btn').click()
     await page.getByTestId('checkpoint-item-r1-final-park').click()
     await expect(page.getByTestId('play-pause-btn')).toContainText('Replay')
     await page.getByTestId('play-pause-btn').click()
     await expect(page.getByTestId('play-pause-btn')).toContainText('Pause')
+    await page.getByTestId('cockpit-settings-btn').click()
     await expect(page.getByTestId('speed-mult-btn')).toContainText('1.5×')
+    await page.keyboard.press('Escape')
     await page.getByTestId('play-pause-btn').click()
 
-    // Switch across all 3 Tesla Display Views: Fullscreen FSD -> Fullscreen Map -> Split View
+    // Switch across all 3 Display Views: Fullscreen 3D -> Fullscreen Map -> Split View
     await page.getByTestId('layout-fsd-btn').click()
     await expect(page.getByTestId('world-3d-canvas')).toBeVisible()
     await expect(page.getByTestId('map-canvas')).toBeHidden()
 
-    // Toggle Driver POV inside FSD View and back
+    // Toggle Driver POV inside 3D View and back
     await page.getByTestId('view-driver-btn').click()
     await expect(page.getByTestId('view-chase-btn')).toBeVisible()
     await page.getByTestId('view-chase-btn').click()
 
-    // Cycle 3D player vehicles: Default Tesla Model S -> Pearl Coupe -> Midnight Sedan
+    // Cycle 3D player vehicles via Controls Popover: Tesla Model S -> Pearl Coupe -> Midnight Sedan
+    await page.getByTestId('cockpit-settings-btn').click()
     await expect(page.getByTestId('vehicle-switch-btn')).toContainText('TSLA')
     await page.getByTestId('vehicle-switch-btn').click()
     await expect(page.getByTestId('vehicle-switch-btn')).toContainText('CAR')
     await page.getByTestId('vehicle-switch-btn').click()
     await expect(page.getByTestId('vehicle-switch-btn')).toContainText('SDN')
+    await page.keyboard.press('Escape')
 
     // Switch to Fullscreen Map View & test Real 8cm Aerial layer popover (including Escape dismissal)
     await page.getByTestId('layout-map-btn').click()
@@ -154,14 +164,16 @@ test.describe('Port Union G2 Simulator — Tesla v12 Split-Screen & 3-View Cockp
 
     await page.goto('/')
 
+    await page.getByTestId('cockpit-settings-btn').click()
     await page.getByTestId('quiz-mode-btn').click()
+    await page.getByTestId('speed-mult-btn').click()
+    await page.getByTestId('speed-mult-btn').click()
+    await page.getByTestId('speed-mult-btn').click()
+    await page.keyboard.press('Escape')
     const hasQuizOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth + 1,
     )
     expect(hasQuizOverflow).toBe(false)
-    await page.getByTestId('speed-mult-btn').click()
-    await page.getByTestId('speed-mult-btn').click()
-    await page.getByTestId('speed-mult-btn').click()
     await page.getByTestId('play-pause-btn').click()
 
     await expect(page.getByTestId('quiz-overlay')).toBeVisible({ timeout: 14000 })

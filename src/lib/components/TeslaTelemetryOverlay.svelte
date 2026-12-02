@@ -1,18 +1,5 @@
 <script lang="ts">
-  import {
-    AlertTriangle,
-    Bike,
-    BookOpen,
-    Bus,
-    Car,
-    ChevronLeft,
-    ChevronRight,
-    Eye,
-    Gauge,
-    Mountain,
-    OctagonAlert,
-    ParkingCircle,
-  } from 'lucide-svelte'
+  import { BookOpen, Car, ChevronLeft, ChevronRight, Eye } from 'lucide-svelte'
   import type { G2Route, ManeuverGuideId, MapTheme } from '$lib/domain/schema'
   import { evaluateScenarioCue, type ScenarioCue } from '$lib/engine/scenarioCoach'
   import { selectBannerCheckpoint, type SimFrame } from '$lib/engine/simulation'
@@ -39,32 +26,33 @@
   const bannerCp = $derived(selectBannerCheckpoint(frame))
   const scenario: ScenarioCue | null = $derived(evaluateScenarioCue(route, frame, world))
 
-  function badgeClass(cue: ScenarioCue): string {
-    if (cue.tone === 'danger') return 'bg-red-600 text-white'
-    if (cue.tone === 'warning') return 'bg-amber-400 text-slate-950'
-    if (cue.tone === 'success') return 'bg-emerald-600 text-white'
-    return 'bg-blue-600 text-white'
+  function dotClass(cue: ScenarioCue): string {
+    if (cue.tone === 'danger') return 'bg-red-500'
+    if (cue.tone === 'warning') return 'bg-amber-500'
+    if (cue.tone === 'success') return 'bg-emerald-500'
+    return isDark ? 'bg-neutral-300' : 'bg-neutral-600'
+  }
+
+  function labelToneClass(cue: ScenarioCue): string {
+    if (cue.tone === 'danger') return isDark ? 'text-red-400' : 'text-red-600'
+    if (cue.tone === 'warning') return isDark ? 'text-amber-400' : 'text-amber-700'
+    if (cue.tone === 'success') return isDark ? 'text-emerald-400' : 'text-emerald-700'
+    return isDark ? 'text-neutral-400' : 'text-neutral-500'
   }
 </script>
 
-<!-- Integrated Tesla v12 Driving Visualization Telemetry Header (Top of FSD Pane) -->
-<div class="pointer-events-none absolute inset-x-0 top-0 z-20 p-2.5 sm:p-4 flex flex-col gap-1.5 sm:gap-2">
-  <div class="flex items-start justify-between gap-2">
-    <!-- Left: Horizontal P R N D + Large SF Speedometer + Street -->
+<!-- Stockholm / Polestar Minimalist Floating Telemetry Header -->
+<div class="pointer-events-none absolute inset-x-0 top-0 z-20 p-3.5 sm:p-5 flex flex-col gap-3">
+  <div class="flex items-start justify-between gap-3">
+    <!-- Left: Borderless Floating Gear + Geist Light Speedometer + Quiet Street -->
     <div class="flex flex-col">
       <div
-        class={`flex items-center gap-2 text-[10.5px] sm:text-[11px] font-extrabold tracking-widest mb-0.5 ${
-          isDark ? 'text-white/28' : 'text-slate-900/35'
+        class={`flex items-center gap-2.5 text-[11px] font-medium tracking-[0.22em] mb-1 ${
+          isDark ? 'text-white/25' : 'text-neutral-950/25'
         }`}
       >
         {#each ['P', 'R', 'N', 'D'] as g}
-          <span
-            class={frame.gear === g
-              ? isDark
-                ? 'text-white'
-                : 'text-slate-950'
-              : ''}
-          >
+          <span class={frame.gear === g ? (isDark ? 'text-white' : 'text-neutral-950') : ''}>
             {g}
           </span>
         {/each}
@@ -73,15 +61,15 @@
       <div class="flex items-baseline gap-1.5">
         <span
           data-testid="live-speed"
-          class={`text-[38px] sm:text-[52px] font-semibold font-mono-num leading-[0.94] tracking-tight ${
-            isDark ? 'text-white' : 'text-slate-950'
+          class={`text-[44px] sm:text-[56px] font-light font-mono-num leading-[0.92] tracking-[-0.04em] ${
+            isDark ? 'text-white' : 'text-neutral-950'
           }`}
         >
           {frame.speedKmh}
         </span>
         <span
-          class={`text-[10px] font-bold uppercase tracking-wider ${
-            isDark ? 'text-slate-400' : 'text-slate-500'
+          class={`text-[12px] font-normal tracking-tight ${
+            isDark ? 'text-white/45' : 'text-neutral-950/45'
           }`}
         >
           km/h
@@ -89,171 +77,141 @@
       </div>
 
       <div
-        class={`text-[10.5px] font-semibold truncate max-w-[170px] sm:max-w-[230px] mt-0.5 ${
-          isDark ? 'text-slate-400' : 'text-slate-500'
+        class={`text-[13px] font-normal truncate max-w-[200px] sm:max-w-[260px] mt-1 ${
+          isDark ? 'text-white/55' : 'text-neutral-950/55'
         }`}
       >
         {activeCp.street}
       </div>
     </div>
 
-    <!-- Right: Turn Signal Arrows + Live Rotating Tesla FSD Steering Wheel + Ontario Speed Limit Sign + POV Toggle -->
+    <!-- Right: Quiet Borderless Signal/Steering + Authentic Minimal Speed Sign + Subtle POV Toggle -->
     <div class="flex flex-col items-end gap-2">
-      <div class="flex items-center gap-2">
-        <!-- Pulsing Cartographic Turn Indicators + Rotating FSD Steering Wheel -->
+      <div class="flex items-center gap-2.5">
         <div
-          class={`flex items-center gap-1 px-2 py-1 rounded-xl border backdrop-blur-xl ${
-            isDark
-              ? 'bg-[#161b23]/88 border-white/10'
-              : 'bg-white/90 border-slate-900/10 shadow-[0_2px_10px_-3px_rgba(15,23,42,0.12)]'
-          }`}
+          class={`flex items-center gap-1 ${isDark ? 'text-white/75' : 'text-neutral-900/75'}`}
+          title="Live steering and turn signals"
         >
           <span
             class={`flex items-center justify-center transition ${
               leftOn
                 ? 'text-emerald-500 animate-signal'
                 : isDark
-                  ? 'text-white/20'
-                  : 'text-slate-900/20'
+                  ? 'text-white/18'
+                  : 'text-neutral-950/18'
             }`}
           >
-            <ChevronLeft class="w-4 h-4 stroke-[2.6]" />
+            <ChevronLeft class="w-4 h-4 stroke-[2]" />
           </span>
-          <div
-            class="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center shadow-xs"
-            title="G2 Coach Active Steering"
+
+          <svg
+            viewBox="0 0 24 24"
+            class={`w-5 h-5 ${isDark ? 'text-white/75' : 'text-neutral-800/80'}`}
+            style={`transform: rotate(${frame.wheelSteerDeg * 3.5}deg); transition: transform 160ms ease;`}
+            aria-hidden="true"
           >
-            <svg
-              viewBox="0 0 24 24"
-              class="w-4 h-4"
-              style={`transform: rotate(${frame.wheelSteerDeg * 3.5}deg); transition: transform 160ms ease;`}
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2" />
-              <circle cx="12" cy="12" r="2" fill="currentColor" />
-              <line x1="12" y1="14" x2="12" y2="21" stroke="currentColor" stroke-width="2" />
-              <line x1="3.8" y1="10.5" x2="10" y2="11.5" stroke="currentColor" stroke-width="2" />
-              <line x1="20.2" y1="10.5" x2="14" y2="11.5" stroke="currentColor" stroke-width="2" />
-            </svg>
-          </div>
+            <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8" />
+            <circle cx="12" cy="12" r="1.8" fill="currentColor" />
+            <line x1="12" y1="13.8" x2="12" y2="21" stroke="currentColor" stroke-width="1.8" />
+            <line x1="3.8" y1="10.5" x2="10.2" y2="11.5" stroke="currentColor" stroke-width="1.8" />
+            <line x1="20.2" y1="10.5" x2="13.8" y2="11.5" stroke="currentColor" stroke-width="1.8" />
+          </svg>
+
           <span
             class={`flex items-center justify-center transition ${
               rightOn
                 ? 'text-emerald-500 animate-signal'
                 : isDark
-                  ? 'text-white/20'
-                  : 'text-slate-900/20'
+                  ? 'text-white/18'
+                  : 'text-neutral-950/18'
             }`}
           >
-            <ChevronRight class="w-4 h-4 stroke-[2.6]" />
+            <ChevronRight class="w-4 h-4 stroke-[2]" />
           </span>
         </div>
 
-        <!-- Authentic Ontario Regulatory Speed Limit Sign -->
+        <!-- Crisp Minimal Ontario Regulatory Speed Sign -->
         <div
           data-testid="speed-limit-sign"
-          class="w-11 sm:w-12 rounded-xl bg-white text-slate-950 border-[2px] border-slate-900 shadow-sm flex flex-col items-center justify-center py-1 px-0.5"
+          class="w-11 rounded-lg bg-white text-neutral-950 border border-neutral-900/80 shadow-xs flex flex-col items-center justify-center py-1 px-0.5"
         >
-          <span class="text-[6px] font-black tracking-[0.04em] leading-none">MAXIMUM</span>
-          <span class="text-[18px] sm:text-[20px] font-black font-mono-num leading-none mt-0.5">
+          <span class="text-[6.5px] font-medium tracking-[0.08em] leading-none text-neutral-600">
+            MAX
+          </span>
+          <span class="text-[18px] font-semibold font-mono-num leading-none tracking-tight mt-0.5">
             {frame.speedLimitKmh}
           </span>
         </div>
       </div>
 
-      <!-- Subtle Camera Angle Toggle (FSD Chase <-> Driver Seat POV) — Unified Map Control Chrome -->
+      <!-- Quiet Camera Angle Toggle -->
       <button
         type="button"
         data-testid={cameraStyle === 'driver' ? 'view-chase-btn' : 'view-driver-btn'}
         onclick={onToggleCameraStyle}
-        title={cameraStyle === 'driver' ? 'Switch to Tesla FSD 3D View' : 'Switch to Driver Seat POV'}
-        class={`pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[10.5px] font-semibold tracking-tight transition cursor-pointer backdrop-blur-xl border ${
+        title={cameraStyle === 'driver' ? 'Switch to Chase View' : 'Switch to Driver POV'}
+        class={`pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-normal tracking-tight transition cursor-pointer backdrop-blur-2xl border ${
           isDark
-            ? 'bg-[#161b23]/92 hover:bg-[#1f2632] text-slate-200 border-white/10 shadow-md'
-            : 'bg-white/94 hover:bg-white text-slate-700 border-slate-900/10 shadow-[0_2px_10px_-3px_rgba(15,23,42,0.14)]'
+            ? 'bg-[#111113]/72 hover:bg-[#1a1a1d]/90 text-white/75 hover:text-white border-white/[0.08]'
+            : 'bg-white/78 hover:bg-white/95 text-neutral-700 hover:text-neutral-950 border-black/[0.08] shadow-2xs'
         }`}
       >
         {#if cameraStyle === 'driver'}
-          <Car class="w-3.5 h-3.5 text-blue-600" />
-          <span>FSD View</span>
+          <Car class="w-3.5 h-3.5 stroke-[1.75] opacity-70" />
+          <span>Chase</span>
         {:else}
-          <Eye class="w-3.5 h-3.5 text-blue-600" />
+          <Eye class="w-3.5 h-3.5 stroke-[1.75] opacity-70" />
           <span>Driver POV</span>
         {/if}
       </button>
     </div>
   </div>
 
-  <!-- Live Ontario Sign, Signal & Hazard "What To Do" Scenario Coach Card (Unified Map Card Chrome) -->
+  <!-- Quiet Contextual Examiner Cue (No shouting badges, no mid-word truncation) -->
   {#if scenario}
     <div
       data-testid="scenario-coach-card"
-      class={`pointer-events-auto self-start max-w-[min(100%,460px)] px-2.5 py-2 rounded-xl flex items-center gap-2.5 backdrop-blur-xl border transition-colors ${
-        scenario.tone === 'danger'
-          ? isDark
-            ? 'bg-[#1c1519]/94 text-red-50 border-red-400/35 shadow-lg'
-            : 'bg-white/95 text-slate-900 border-red-500/35 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.16)]'
-          : scenario.tone === 'warning'
-            ? isDark
-              ? 'bg-[#1c1914]/94 text-amber-50 border-amber-400/35 shadow-lg'
-              : 'bg-white/95 text-slate-900 border-amber-500/40 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.16)]'
-            : isDark
-              ? 'bg-[#161b23]/94 text-slate-100 border-white/10 shadow-lg'
-              : 'bg-white/95 text-slate-900 border-slate-900/10 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.14)]'
+      class={`pointer-events-auto self-start max-w-[min(100%,400px)] px-3.5 py-2.5 rounded-2xl flex items-start gap-2.5 backdrop-blur-2xl border transition-colors ${
+        isDark
+          ? 'bg-[#111113]/82 text-white border-white/[0.08] shadow-[0_8px_28px_-10px_rgba(0,0,0,0.65)]'
+          : 'bg-white/86 text-neutral-950 border-black/[0.08] shadow-[0_8px_24px_-10px_rgba(0,0,0,0.12)]'
       }`}
     >
-      <span
-        data-testid="scenario-sign-badge"
-        class={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[9.5px] font-bold uppercase tracking-[0.05em] shrink-0 ${badgeClass(scenario)}`}
-      >
-        {#if scenario.icon === 'bus'}
-          <Bus class="w-3 h-3 shrink-0" />
-        {:else if scenario.icon === 'cyclist'}
-          <Bike class="w-3 h-3 shrink-0" />
-        {:else if scenario.icon === 'stop' || scenario.icon === 'all-way'}
-          <OctagonAlert class="w-3 h-3 shrink-0" />
-        {:else if scenario.icon === 'hill'}
-          <Mountain class="w-3 h-3 shrink-0" />
-        {:else if scenario.icon === 'speed-drop'}
-          <Gauge class="w-3 h-3 shrink-0" />
-        {:else if scenario.icon === 'park'}
-          <ParkingCircle class="w-3 h-3 shrink-0" />
-        {:else if scenario.icon === 'signal'}
-          <svg viewBox="0 0 12 16" class="w-2.5 h-3.5 shrink-0" aria-hidden="true">
-            <rect x="2" y="1" width="8" height="14" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.5" />
-            <circle cx="6" cy="4.3" r="1.3" fill="currentColor" />
-            <circle cx="6" cy="8" r="1.3" fill="currentColor" />
-            <circle cx="6" cy="11.7" r="1.3" fill="currentColor" />
-          </svg>
-        {:else}
-          <AlertTriangle class="w-3 h-3 shrink-0" />
-        {/if}
-        <span>{scenario.signLabel}</span>
-      </span>
+      <span class={`w-1.5 h-1.5 rounded-full shrink-0 mt-1.5 ${dotClass(scenario)}`}></span>
 
-      <div class="min-w-0 flex-1 leading-tight">
-        <div class="text-[11.5px] font-bold tracking-tight truncate">{scenario.headline}</div>
-        <div
-          class={`text-[10.5px] truncate mt-0.5 ${
-            isDark ? 'text-slate-400' : 'text-slate-500'
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span
+            data-testid="scenario-sign-badge"
+            class={`text-[11px] font-medium tracking-[0.02em] ${labelToneClass(scenario)}`}
+          >
+            {scenario.signLabel}
+          </span>
+          <span class={`text-[13px] font-medium tracking-[-0.01em] leading-snug`}>
+            {scenario.headline}
+          </span>
+        </div>
+        <p
+          class={`text-[12px] font-normal leading-relaxed mt-0.5 line-clamp-2 ${
+            isDark ? 'text-white/55' : 'text-neutral-600'
           }`}
         >
           {scenario.action}
-        </div>
+        </p>
       </div>
 
       {#if bannerCp.maneuverGuideId && scenario.tone !== 'danger'}
         <button
           type="button"
           onclick={() => bannerCp.maneuverGuideId && onOpenManeuver(bannerCp.maneuverGuideId)}
-          class={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold shrink-0 cursor-pointer border transition ${
+          class={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-medium shrink-0 cursor-pointer border transition ${
             isDark
-              ? 'bg-white/8 hover:bg-white/14 text-slate-100 border-white/10'
-              : 'bg-slate-900/5 hover:bg-slate-900/10 text-slate-800 border-slate-900/10'
+              ? 'bg-white/[0.06] hover:bg-white/[0.12] text-white/85 border-white/[0.08]'
+              : 'bg-black/[0.04] hover:bg-black/[0.08] text-neutral-800 border-black/[0.08]'
           }`}
         >
-          <BookOpen class="w-3 h-3 text-blue-600" />
-          Guide
+          <BookOpen class="w-3 h-3 stroke-[1.75] opacity-75" />
+          <span>Guide</span>
         </button>
       {/if}
     </div>

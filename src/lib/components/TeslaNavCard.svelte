@@ -105,108 +105,114 @@
   const laneHint = $derived(laneArrows.find((a) => a.label)?.label ?? bannerCp.laneGuidance)
 </script>
 
-<!-- Unified Cartographic Navigation Turn-by-Turn Card + Vector Lane Guidance Strip -->
+<!-- Quiet Minimalist Turn-by-Turn Card + Hairline Lane Guidance Strip -->
 <div
   data-testid="nav-banner"
-  class={`pointer-events-auto rounded-xl overflow-hidden backdrop-blur-xl transition-colors duration-200 ${
-    compact ? 'w-[270px] sm:w-[320px] max-w-[calc(100vw-88px)]' : 'w-[252px] sm:w-[310px] max-w-[calc(100vw-72px)]'
+  class={`pointer-events-auto rounded-2xl overflow-hidden backdrop-blur-2xl transition-colors duration-200 border ${
+    compact
+      ? 'w-[276px] sm:w-[320px] max-w-[calc(100vw-88px)]'
+      : 'w-[258px] sm:w-[312px] max-w-[calc(100vw-72px)]'
   } ${
     isDark
-      ? 'bg-[#161b23]/94 text-white border border-white/10 shadow-[0_12px_30px_-8px_rgba(0,0,0,0.6)]'
-      : 'bg-white/95 text-slate-900 border border-slate-900/10 shadow-[0_8px_24px_-6px_rgba(15,23,42,0.14)]'
+      ? 'bg-[#111113]/86 text-white border-white/[0.08] shadow-[0_12px_32px_-12px_rgba(0,0,0,0.7)]'
+      : 'bg-white/88 text-neutral-950 border-black/[0.08] shadow-[0_10px_28px_-12px_rgba(0,0,0,0.14)]'
   }`}
 >
-  <div class="flex items-center gap-3 px-3.5 py-2.5">
+  <div class="flex items-start gap-3 px-4 py-3">
     <div
-      class={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+      class={`mt-0.5 flex items-center justify-center shrink-0 ${
         bannerCp.kind === 'stop-sign'
-          ? 'bg-red-500/14 text-red-500'
+          ? 'text-red-500'
           : isDark
-            ? 'bg-blue-500/18 text-blue-400'
-            : 'bg-blue-600/10 text-blue-600'
+            ? 'text-white/85'
+            : 'text-neutral-900'
       }`}
     >
-      <ActiveIcon class="w-4.5 h-4.5 stroke-[2.2]" />
+      <ActiveIcon class="w-5 h-5 stroke-[1.75]" />
     </div>
 
     <div class="min-w-0 flex-1">
       <div class="flex items-baseline gap-2">
         {#if showCountdown}
-          <span class="text-[14.5px] font-bold font-mono-num leading-none tracking-tight whitespace-nowrap shrink-0">
+          <span class="text-[15px] font-medium font-mono-num leading-none tracking-tight whitespace-nowrap shrink-0">
             {formatDistance(frame.distanceToNextM)}
           </span>
         {:else if frame.isDwelling}
-          <span class="text-[10.5px] font-bold uppercase tracking-[0.06em] text-amber-500 leading-none whitespace-nowrap shrink-0">
-            HOLD
+          <span class="text-[11px] font-medium tracking-[0.06em] uppercase text-amber-500 leading-none whitespace-nowrap shrink-0">
+            Hold
           </span>
         {/if}
         <span
-          class={`text-[10.5px] font-semibold truncate ${
-            isDark ? 'text-slate-400' : 'text-slate-500'
+          class={`text-[12px] font-normal truncate ${
+            isDark ? 'text-white/50' : 'text-neutral-500'
           }`}
         >
           {bannerCp.street}
         </span>
       </div>
-      <h1 class="text-[13px] sm:text-[13.5px] font-bold tracking-tight leading-snug line-clamp-2 mt-0.5">
+      <h1 class="text-[14px] font-medium tracking-[-0.015em] leading-snug line-clamp-2 mt-1">
         {bannerCp.instruction}
       </h1>
     </div>
   </div>
 
-  <!-- Attached Vector Lane Guidance Strip (Tap for Ontario Road Markings Studio) -->
+  <!-- Minimal Hairline Lane Guidance Trigger (Tap for Ontario Road Markings Studio) -->
   <button
     type="button"
     data-testid="road-markings-pip"
     onclick={onOpenRoadView}
-    title="Tap to open Ontario Road Markings & Lane Studio"
-    class={`w-full flex items-center justify-between gap-2 px-3.5 py-2 border-t text-left transition cursor-pointer group ${
+    title="Open Ontario Road Markings & Lane Studio"
+    class={`w-full flex items-center justify-between gap-2.5 px-4 py-2.5 border-t text-left transition cursor-pointer group ${
       isDark
-        ? 'bg-white/[0.04] hover:bg-white/[0.08] border-white/8 text-slate-200'
-        : 'bg-slate-900/[0.03] hover:bg-slate-900/[0.06] border-slate-900/6 text-slate-700'
+        ? 'bg-white/[0.02] hover:bg-white/[0.05] border-white/[0.07] text-white/75'
+        : 'bg-black/[0.018] hover:bg-black/[0.04] border-black/[0.06] text-neutral-600'
     }`}
   >
     <div class="flex items-center gap-2 min-w-0">
       <div class="flex items-center gap-1 shrink-0">
         {#each laneArrows as lane}
           <span
-            class={`inline-flex items-center justify-center w-5 h-5 rounded-md ${
+            class={`inline-flex items-center justify-center ${
               lane.active
-                ? 'bg-blue-600 text-white shadow-xs'
+                ? isDark
+                  ? 'text-white'
+                  : 'text-neutral-950'
                 : isDark
-                  ? 'bg-white/6 text-white/30'
-                  : 'bg-slate-900/6 text-slate-900/30'
+                  ? 'text-white/22'
+                  : 'text-neutral-950/22'
             }`}
           >
             {#if lane.icon === 'right'}
-              <CornerUpRight class="w-3 h-3 stroke-[2.4]" />
+              <CornerUpRight class="w-3.5 h-3.5 stroke-[1.9]" />
             {:else if lane.icon === 'left'}
-              <CornerUpLeft class="w-3 h-3 stroke-[2.4]" />
+              <CornerUpLeft class="w-3.5 h-3.5 stroke-[1.9]" />
             {:else if lane.icon === 'park'}
-              <ParkingSquare class="w-3 h-3 stroke-[2.2]" />
+              <ParkingSquare class="w-3.5 h-3.5 stroke-[1.8]" />
             {:else if lane.icon === 'uturn'}
-              <RotateCcw class="w-3 h-3 stroke-[2.2]" />
+              <RotateCcw class="w-3.5 h-3.5 stroke-[1.8]" />
             {:else}
-              <ArrowUp class="w-3 h-3 stroke-[2.4]" />
+              <ArrowUp class="w-3.5 h-3.5 stroke-[1.9]" />
             {/if}
           </span>
         {/each}
       </div>
-      <span class="text-[11px] font-semibold truncate">{laneHint}</span>
+      <span class="text-[12px] font-normal truncate">{laneHint}</span>
     </div>
     <Maximize2
-      class={`w-3 h-3 shrink-0 transition ${
-        isDark ? 'text-slate-400 group-hover:text-white' : 'text-slate-400 group-hover:text-slate-900'
-      }`}
+      class={`w-3 h-3 shrink-0 transition opacity-45 group-hover:opacity-100`}
     />
   </button>
 
   {#if frame.dwellLabel}
     <div
       data-testid="dwell-pill"
-      class="flex items-center gap-2 px-3.5 py-1.5 bg-amber-400 text-slate-950 font-bold text-[11px]"
+      class={`flex items-center gap-2 px-4 py-2 border-t text-[12px] font-medium ${
+        isDark
+          ? 'bg-amber-500/12 border-amber-500/20 text-amber-300'
+          : 'bg-amber-50 border-amber-500/20 text-amber-900'
+      }`}
     >
-      <span class="w-2 h-2 rounded-full bg-red-600 animate-ping shrink-0"></span>
+      <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping shrink-0"></span>
       <span class="truncate">{frame.dwellLabel}</span>
     </div>
   {/if}
