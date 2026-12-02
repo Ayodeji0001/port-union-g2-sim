@@ -57,49 +57,44 @@
       if (!next) onClose()
     }}
   >
-    <DialogBackdrop class="bg-slate-950/60 backdrop-blur-md" />
+    <DialogBackdrop class="bg-black/50 backdrop-blur-md" />
     <DialogContent
       data-testid="maneuver-modal"
-      class={`fixed inset-0 m-auto z-50 w-[min(36rem,calc(100%-1rem))] h-fit max-h-[92dvh] rounded-xl border shadow-2xl overflow-hidden flex flex-col outline-none ${
+      class={`fixed inset-0 m-auto z-50 w-[min(36rem,calc(100%-1.5rem))] h-fit max-h-[92dvh] rounded-2xl border shadow-2xl overflow-hidden flex flex-col outline-none backdrop-blur-2xl ${
         isDark
-          ? 'bg-[#161b23]/98 text-white border-white/12'
-          : 'bg-white/98 text-slate-900 border-slate-900/12'
+          ? 'bg-[#111113]/96 text-white border-white/[0.09]'
+          : 'bg-white/96 text-neutral-950 border-black/[0.08]'
       }`}
     >
       <div
-        class={`flex items-center justify-between px-5 py-3.5 border-b ${
-          isDark ? 'border-white/10 bg-white/[0.02]' : 'border-slate-900/8 bg-slate-50/90'
+        class={`flex items-center justify-between px-5 py-4 border-b ${
+          isDark ? 'border-white/[0.07]' : 'border-black/[0.06]'
         }`}
       >
         <div class="min-w-0">
-          <div class="flex items-center gap-2">
-            <span
-              class={`px-2 py-0.5 rounded-md text-[9.5px] font-bold uppercase tracking-[0.06em] ${
-                isDark ? 'bg-blue-500/20 text-blue-300' : 'bg-blue-600/10 text-blue-700'
-              }`}
-            >
-              G2 Maneuver Studio
-            </span>
-            <span class={`text-[11px] font-mono-num ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+          <div class="flex items-center gap-2 text-[11.5px]">
+            <span class={isDark ? 'text-white/45' : 'text-neutral-500'}>Maneuver Studio</span>
+            <span class={isDark ? 'text-white/25' : 'text-neutral-300'}>·</span>
+            <span class={`font-mono-num ${isDark ? 'text-white/55' : 'text-neutral-500'}`}>
               Step {stepIdx + 1} / {guide.steps.length}
             </span>
           </div>
-          <DialogTitle class="text-base sm:text-lg font-bold tracking-tight truncate mt-0.5">
+          <DialogTitle class="text-[16px] font-medium tracking-[-0.015em] truncate mt-0.5">
             {guide.title}
           </DialogTitle>
-          <DialogDescription class={`text-[11px] truncate ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+          <DialogDescription class={`text-[12px] truncate ${isDark ? 'text-white/45' : 'text-neutral-500'}`}>
             {guide.portUnionSpot}
           </DialogDescription>
         </div>
         <DialogClose
           aria-label="Close maneuver guide"
-          class={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition ${
+          class={`w-8 h-8 rounded-xl flex items-center justify-center cursor-pointer transition ${
             isDark
-              ? 'bg-white/8 hover:bg-white/15 text-slate-300'
-              : 'bg-slate-900/5 hover:bg-slate-900/10 text-slate-600'
+              ? 'hover:bg-white/[0.08] text-white/50 hover:text-white'
+              : 'hover:bg-black/[0.05] text-neutral-400 hover:text-neutral-950'
           }`}
         >
-          <X class="w-4 h-4" />
+          <X class="w-4 h-4 stroke-[1.75]" />
         </DialogClose>
       </div>
 
@@ -113,19 +108,21 @@
       >
         <TabsList
           aria-label="G2 Maneuver Guides"
-          class={`flex gap-1.5 px-4 py-2.5 border-b overflow-x-auto ${
-            isDark ? 'bg-white/[0.02] border-white/8' : 'bg-slate-100/80 border-slate-900/8'
+          class={`flex gap-1 px-4 py-2.5 border-b overflow-x-auto ${
+            isDark ? 'border-white/[0.07]' : 'border-black/[0.06]'
           }`}
         >
           {#each guideIds as id}
             <TabsTab
               value={id}
-              class={`px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 transition cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              class={`px-3 py-1.5 rounded-xl text-[12px] shrink-0 transition cursor-pointer outline-none ${
                 id === activeId
-                  ? 'bg-blue-600 text-white shadow-xs'
+                  ? isDark
+                    ? 'bg-white text-neutral-950 font-medium'
+                    : 'bg-neutral-950 text-white font-medium'
                   : isDark
-                    ? 'bg-white/6 text-slate-300 hover:bg-white/12'
-                    : 'bg-white text-slate-600 hover:text-slate-950 border border-slate-900/8'
+                    ? 'text-white/55 hover:text-white hover:bg-white/[0.06]'
+                    : 'text-neutral-500 hover:text-neutral-950 hover:bg-black/[0.04]'
               }`}
             >
               {MANEUVER_GUIDES[id].title.split('(')[0].trim()}
@@ -245,54 +242,54 @@
           </text>
         </svg>
 
-        <!-- Live Automotive Steering Wheel + Gear + Signal Strip -->
+        <!-- Live Steering Wheel + Gear + Signal Strip -->
         <div class="grid grid-cols-3 gap-2.5">
           <div
             class={`rounded-xl border py-2.5 px-3 flex flex-col items-center justify-center ${
-              isDark ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-900/10'
+              isDark ? 'bg-white/[0.03] border-white/[0.07]' : 'bg-black/[0.02] border-black/[0.06]'
             }`}
           >
-            <span class={`text-[9.5px] uppercase font-bold tracking-[0.06em] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+            <span class={`text-[11px] ${isDark ? 'text-white/45' : 'text-neutral-500'}`}>
               Steering
             </span>
             <div class="flex items-center gap-2 mt-1">
               <svg
                 viewBox="0 0 24 24"
-                class="w-6 h-6 text-blue-600"
+                class={`w-5 h-5 ${isDark ? 'text-white/85' : 'text-neutral-900'}`}
                 style={`transform: rotate(${step.wheelAngleDeg * 5}deg); transition: transform 450ms ease;`}
               >
-                <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2" />
-                <circle cx="12" cy="12" r="2" fill="currentColor" />
-                <line x1="12" y1="14" x2="12" y2="21" stroke="currentColor" stroke-width="2" />
-                <line x1="3.8" y1="10.5" x2="10" y2="11.5" stroke="currentColor" stroke-width="2" />
-                <line x1="20.2" y1="10.5" x2="14" y2="11.5" stroke="currentColor" stroke-width="2" />
+                <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8" />
+                <circle cx="12" cy="12" r="1.8" fill="currentColor" />
+                <line x1="12" y1="13.8" x2="12" y2="21" stroke="currentColor" stroke-width="1.8" />
+                <line x1="3.8" y1="10.5" x2="10.2" y2="11.5" stroke="currentColor" stroke-width="1.8" />
+                <line x1="20.2" y1="10.5" x2="13.8" y2="11.5" stroke="currentColor" stroke-width="1.8" />
               </svg>
-              <span class="text-xs font-mono-num font-bold">
-                {step.wheelAngleDeg < 0 ? 'LEFT' : step.wheelAngleDeg > 0 ? 'RIGHT' : 'CENTER'}
+              <span class="text-[12.5px] font-medium">
+                {step.wheelAngleDeg < 0 ? 'Left' : step.wheelAngleDeg > 0 ? 'Right' : 'Center'}
               </span>
             </div>
           </div>
 
           <div
             class={`rounded-xl border py-2.5 px-3 flex flex-col items-center justify-center ${
-              isDark ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-900/10'
+              isDark ? 'bg-white/[0.03] border-white/[0.07]' : 'bg-black/[0.02] border-black/[0.06]'
             }`}
           >
-            <span class={`text-[9.5px] uppercase font-bold tracking-[0.06em] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+            <span class={`text-[11px] ${isDark ? 'text-white/45' : 'text-neutral-500'}`}>
               Gear
             </span>
-            <span class="text-base font-mono-num font-bold text-blue-600 mt-1">{step.gear}</span>
+            <span class="text-[15px] font-mono-num font-medium mt-1">{step.gear}</span>
           </div>
 
           <div
             class={`rounded-xl border py-2.5 px-3 flex flex-col items-center justify-center ${
-              isDark ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-900/10'
+              isDark ? 'bg-white/[0.03] border-white/[0.07]' : 'bg-black/[0.02] border-black/[0.06]'
             }`}
           >
-            <span class={`text-[9.5px] uppercase font-bold tracking-[0.06em] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+            <span class={`text-[11px] ${isDark ? 'text-white/45' : 'text-neutral-500'}`}>
               Signal
             </span>
-            <span class="text-sm font-mono-num font-bold text-amber-500 mt-1 uppercase">
+            <span class="text-[13px] font-medium text-amber-500 mt-1 capitalize">
               {step.signal}
             </span>
           </div>
@@ -300,11 +297,11 @@
 
         <div
           class={`rounded-xl border p-3.5 ${
-            isDark ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-900/10'
+            isDark ? 'bg-white/[0.03] border-white/[0.07]' : 'bg-black/[0.02] border-black/[0.06]'
           }`}
         >
-          <div class="text-sm font-bold">{step.title}</div>
-          <p class={`text-xs leading-relaxed mt-1 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+          <div class="text-[13.5px] font-medium tracking-[-0.01em]">{step.title}</div>
+          <p class={`text-[12.5px] leading-relaxed mt-1 ${isDark ? 'text-white/60' : 'text-neutral-600'}`}>
             {step.action}
           </p>
         </div>
@@ -316,27 +313,31 @@
               autoPlay = false
               stepIdx = (stepIdx - 1 + guide.steps.length) % guide.steps.length
             }}
-            class={`inline-flex items-center gap-1 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer border transition ${
+            class={`inline-flex items-center gap-1 px-3.5 py-2 rounded-xl text-[12.5px] font-medium cursor-pointer border transition ${
               isDark
-                ? 'bg-white/8 hover:bg-white/14 border-white/10 text-slate-200'
-                : 'bg-white hover:bg-slate-100 border-slate-900/10 text-slate-700'
+                ? 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-white/80'
+                : 'bg-white hover:bg-black/[0.04] border-black/[0.08] text-neutral-700'
             }`}
           >
-            <ChevronLeft class="w-4 h-4" />
-            Prev
+            <ChevronLeft class="w-4 h-4 stroke-[1.75]" />
+            <span>Prev</span>
           </button>
 
           <button
             type="button"
             onclick={() => (autoPlay = !autoPlay)}
-            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer"
+            class={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12.5px] font-medium cursor-pointer transition ${
+              isDark
+                ? 'bg-white hover:bg-neutral-200 text-neutral-950'
+                : 'bg-neutral-950 hover:bg-neutral-800 text-white'
+            }`}
           >
             {#if autoPlay}
               <Pause class="w-3.5 h-3.5 fill-current" />
-              Pause
+              <span>Pause</span>
             {:else}
               <Play class="w-3.5 h-3.5 fill-current" />
-              Auto-Step
+              <span>Auto-Step</span>
             {/if}
           </button>
 
@@ -346,27 +347,27 @@
               autoPlay = false
               stepIdx = (stepIdx + 1) % guide.steps.length
             }}
-            class={`inline-flex items-center gap-1 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer border transition ${
+            class={`inline-flex items-center gap-1 px-3.5 py-2 rounded-xl text-[12.5px] font-medium cursor-pointer border transition ${
               isDark
-                ? 'bg-white/8 hover:bg-white/14 border-white/10 text-slate-200'
-                : 'bg-white hover:bg-slate-100 border-slate-900/10 text-slate-700'
+                ? 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-white/80'
+                : 'bg-white hover:bg-black/[0.04] border-black/[0.08] text-neutral-700'
             }`}
           >
-            Next
-            <ChevronRight class="w-4 h-4" />
+            <span>Next</span>
+            <ChevronRight class="w-4 h-4 stroke-[1.75]" />
           </button>
         </div>
 
         <div
           class={`rounded-xl border px-3.5 py-2.5 flex items-start gap-2.5 ${
             isDark
-              ? 'bg-red-500/12 border-red-500/30 text-red-200'
-              : 'bg-red-50 border-red-200 text-red-900'
+              ? 'bg-red-500/[0.08] border-red-500/20 text-red-200/90'
+              : 'bg-red-50/80 border-red-500/20 text-red-900'
           }`}
         >
-          <AlertTriangle class="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-          <p class="text-[11.5px] leading-snug">
-            <strong class={isDark ? 'text-red-300' : 'text-red-700'}>Auto-Fail Trap:</strong> {guide.autoFailRule}
+          <AlertTriangle class="w-4 h-4 text-red-500 stroke-[1.75] shrink-0 mt-0.5" />
+          <p class="text-[12px] leading-relaxed">
+            <span class="font-medium">Auto-Fail Trap:</span> {guide.autoFailRule}
           </p>
         </div>
       </div>

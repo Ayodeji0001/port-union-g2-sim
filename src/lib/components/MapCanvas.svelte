@@ -571,13 +571,13 @@
 
 <div
   class={`w-full h-full relative transition-colors duration-300 ${
-    mapTheme === 'day' ? 'bg-[#eceff4]' : 'bg-[#141820]'
+    mapTheme === 'day' ? 'bg-[#f4f4f2]' : 'bg-[#0a0a0b]'
   }`}
 >
   <div bind:this={mapContainer} data-testid="map-canvas" class="w-full h-full"></div>
 
-  <!-- Clean Floating Tesla Right Map Controls Rail (Route A/B · Map Style · 2D/3D/Overview · Re-center) -->
-  <div class="pointer-events-none absolute right-3 top-3 z-20 flex flex-col items-end gap-2">
+  <!-- Minimalist Floating Right Map Controls Rail -->
+  <div class="pointer-events-none absolute right-3.5 top-3.5 sm:right-4 sm:top-4 z-20 flex flex-col items-end gap-2">
     <SegmentedControl
       value={activeRouteId}
       onValueChange={(next) => {
@@ -586,24 +586,28 @@
       orientation="vertical"
       loop={true}
       aria-label="Port Union route switcher"
-      class={`pointer-events-auto relative flex flex-col p-1 rounded-xl border shadow-md backdrop-blur-xl ${
+      class={`pointer-events-auto relative flex flex-col p-1 rounded-xl border backdrop-blur-2xl ${
         isDarkMap
-          ? 'bg-[#1a1f27]/92 border-white/10'
-          : 'bg-white/94 border-slate-900/10'
+          ? 'bg-[#111113]/85 border-white/[0.08] shadow-lg'
+          : 'bg-white/88 border-black/[0.08] shadow-sm'
       }`}
     >
-      <SegmentedControlIndicator class="rounded-lg bg-blue-600 shadow-xs" />
+      <SegmentedControlIndicator
+        class={`rounded-lg ${isDarkMap ? 'bg-white' : 'bg-neutral-950'}`}
+      />
       {#each routes as r, idx}
         <SegmentedControlItem
           value={r.id}
           data-testid={`route-tab-${r.id}`}
           title={r.name}
-          class={`relative z-10 w-8 h-7 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+          class={`relative z-10 w-8 h-7 rounded-lg text-[12px] font-medium transition-colors cursor-pointer outline-none ${
             r.id === activeRouteId
-              ? 'text-white'
+              ? isDarkMap
+                ? 'text-neutral-950'
+                : 'text-white'
               : isDarkMap
-                ? 'text-slate-300 hover:text-white'
-                : 'text-slate-600 hover:text-slate-950'
+                ? 'text-white/55 hover:text-white'
+                : 'text-neutral-500 hover:text-neutral-950'
           }`}
         >
           {idx === 0 ? 'A' : 'B'}
@@ -611,28 +615,25 @@
       {/each}
     </SegmentedControl>
 
-    <!-- Accessible Collision-Aware Map Style Popover (Tesla Vector Day / Real 8cm Aerial / Tesla Dark) -->
+    <!-- Quiet Map Style Popover -->
     <div class="pointer-events-auto relative">
       <Popover bind:open={layerMenuOpen}>
         <PopoverTrigger
           data-testid="map-layers-btn"
           aria-label="Switch map style"
-          title="Map Style (Tesla Vector / Real 8cm Aerial / Dark)"
-          class={`w-10 h-10 rounded-xl flex flex-col items-center justify-center border shadow-md backdrop-blur-xl transition cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+          title="Map Style (Vector / 8cm Aerial / Dark)"
+          class={`w-10 h-10 rounded-xl flex items-center justify-center border backdrop-blur-2xl transition cursor-pointer outline-none ${
             isDarkMap
-              ? 'bg-[#1a1f27]/92 text-white border-white/10 hover:bg-[#222833]'
-              : 'bg-white/94 text-slate-800 border-slate-900/10 hover:bg-white'
+              ? 'bg-[#111113]/85 text-white/80 hover:text-white border-white/[0.08] hover:bg-[#1a1a1d]/95 shadow-lg'
+              : 'bg-white/88 text-neutral-700 hover:text-neutral-950 border-black/[0.08] hover:bg-white shadow-sm'
           }`}
         >
           {#if mapTheme === 'satellite'}
-            <Satellite class="w-4 h-4 text-amber-400" />
-            <span class="text-[7.5px] font-extrabold leading-none mt-0.5 text-amber-300">8cm</span>
+            <Satellite class="w-4 h-4 stroke-[1.75]" />
           {:else if mapTheme === 'night'}
-            <Moon class="w-4 h-4 text-blue-300" />
-            <span class="text-[7.5px] font-extrabold leading-none mt-0.5 text-blue-200">DARK</span>
+            <Moon class="w-4 h-4 stroke-[1.75]" />
           {:else}
-            <Layers class="w-4 h-4 text-slate-700" />
-            <span class="text-[7.5px] font-extrabold leading-none mt-0.5 text-slate-600">MAP</span>
+            <Layers class="w-4 h-4 stroke-[1.75]" />
           {/if}
         </PopoverTrigger>
 
@@ -641,10 +642,10 @@
           side="left"
           align="start"
           sideOffset={8}
-          class={`z-50 p-1.5 rounded-xl flex flex-col gap-1 min-w-[162px] border shadow-xl backdrop-blur-xl ${
+          class={`z-50 p-1.5 rounded-2xl flex flex-col gap-0.5 min-w-[168px] border shadow-2xl backdrop-blur-2xl ${
             isDarkMap
-              ? 'bg-[#1a1f27]/98 text-white border-white/12'
-              : 'bg-white/98 text-slate-900 border-slate-900/10'
+              ? 'bg-[#141416]/96 text-white border-white/[0.09]'
+              : 'bg-white/96 text-neutral-950 border-black/[0.08]'
           }`}
         >
           <button
@@ -654,12 +655,18 @@
               onChangeTheme('day')
               layerMenuOpen = false
             }}
-            class={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-              mapTheme === 'day' ? 'bg-blue-600 text-white' : 'hover:bg-slate-500/12'
+            class={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[12.5px] font-normal transition cursor-pointer ${
+              mapTheme === 'day'
+                ? isDarkMap
+                  ? 'bg-white text-neutral-950 font-medium'
+                  : 'bg-neutral-950 text-white font-medium'
+                : isDarkMap
+                  ? 'hover:bg-white/[0.06] text-white/75'
+                  : 'hover:bg-black/[0.04] text-neutral-700'
             }`}
           >
-            <Sun class="w-3.5 h-3.5" />
-            <span>Tesla Vector Day</span>
+            <Sun class="w-3.5 h-3.5 stroke-[1.75]" />
+            <span>Vector Light</span>
           </button>
           <button
             type="button"
@@ -668,12 +675,18 @@
               onChangeTheme('satellite')
               layerMenuOpen = false
             }}
-            class={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-              mapTheme === 'satellite' ? 'bg-amber-400 text-slate-950' : 'hover:bg-slate-500/12'
+            class={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[12.5px] font-normal transition cursor-pointer ${
+              mapTheme === 'satellite'
+                ? isDarkMap
+                  ? 'bg-white text-neutral-950 font-medium'
+                  : 'bg-neutral-950 text-white font-medium'
+                : isDarkMap
+                  ? 'hover:bg-white/[0.06] text-white/75'
+                  : 'hover:bg-black/[0.04] text-neutral-700'
             }`}
           >
-            <Satellite class="w-3.5 h-3.5" />
-            <span>Real Aerial (8cm)</span>
+            <Satellite class="w-3.5 h-3.5 stroke-[1.75]" />
+            <span>Aerial (8 cm)</span>
           </button>
           <button
             type="button"
@@ -682,12 +695,18 @@
               onChangeTheme('night')
               layerMenuOpen = false
             }}
-            class={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-              mapTheme === 'night' ? 'bg-slate-700 text-white' : 'hover:bg-slate-500/12'
+            class={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[12.5px] font-normal transition cursor-pointer ${
+              mapTheme === 'night'
+                ? isDarkMap
+                  ? 'bg-white text-neutral-950 font-medium'
+                  : 'bg-neutral-950 text-white font-medium'
+                : isDarkMap
+                  ? 'hover:bg-white/[0.06] text-white/75'
+                  : 'hover:bg-black/[0.04] text-neutral-700'
             }`}
           >
-            <Moon class="w-3.5 h-3.5" />
-            <span>Tesla Dark Mode</span>
+            <Moon class="w-3.5 h-3.5 stroke-[1.75]" />
+            <span>Vector Dark</span>
           </button>
         </PopoverContent>
       </Popover>
@@ -697,17 +716,14 @@
       type="button"
       data-testid="camera-mode-btn"
       onclick={onCycleCamera}
-      title={`Map Camera: ${cameraMode === '3d-nav' ? '3D Follow' : cameraMode === '2d-follow' ? 'North Up' : 'Full Route Overview'}`}
-      class={`pointer-events-auto w-10 h-10 rounded-xl flex flex-col items-center justify-center border shadow-md backdrop-blur-xl transition cursor-pointer ${
+      title={`Map Camera: ${cameraMode === '3d-nav' ? '3D Follow' : cameraMode === '2d-follow' ? 'North Up' : 'Overview'}`}
+      class={`pointer-events-auto w-10 h-10 rounded-xl flex items-center justify-center border backdrop-blur-2xl transition cursor-pointer ${
         isDarkMap
-          ? 'bg-[#1a1f27]/92 text-white border-white/10 hover:bg-[#222833]'
-          : 'bg-white/94 text-slate-800 border-slate-900/10 hover:bg-white'
+          ? 'bg-[#111113]/85 text-white/80 hover:text-white border-white/[0.08] hover:bg-[#1a1a1d]/95 shadow-lg'
+          : 'bg-white/88 text-neutral-700 hover:text-neutral-950 border-black/[0.08] hover:bg-white shadow-sm'
       }`}
     >
-      <Compass class="w-4 h-4 text-blue-500" />
-      <span class="text-[7.5px] font-extrabold leading-none mt-0.5 uppercase">
-        {cameraMode === '3d-nav' ? '3D' : cameraMode === '2d-follow' ? '2D' : 'ALL'}
-      </span>
+      <Compass class="w-4 h-4 stroke-[1.75]" />
     </button>
 
     {#if !cameraLocked}
@@ -715,10 +731,14 @@
         type="button"
         data-testid="recenter-btn"
         onclick={onRecenter}
-        class="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white shadow-lg text-[11px] font-bold cursor-pointer"
+        class={`pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full shadow-lg text-[12px] font-medium cursor-pointer transition ${
+          isDarkMap
+            ? 'bg-white hover:bg-neutral-200 text-neutral-950'
+            : 'bg-neutral-950 hover:bg-neutral-800 text-white'
+        }`}
       >
-        <LocateFixed class="w-3.5 h-3.5" />
-        <span>Re-center</span>
+        <LocateFixed class="w-3.5 h-3.5 stroke-[1.75]" />
+        <span>Recenter</span>
       </button>
     {/if}
   </div>

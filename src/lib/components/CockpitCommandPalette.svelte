@@ -115,14 +115,14 @@
     if (!next) onClose()
   }}
 >
-  <DialogBackdrop class="bg-slate-950/55 backdrop-blur-md" />
+  <DialogBackdrop class="bg-black/45 backdrop-blur-md" />
   <DialogContent
     data-testid="command-palette"
     onkeydown={handlePaletteKeydown}
-    class={`fixed inset-x-0 top-[10dvh] mx-auto z-50 w-[min(36rem,calc(100%-1.25rem))] max-h-[76dvh] rounded-2xl border shadow-2xl overflow-hidden flex flex-col outline-none ${
+    class={`fixed inset-x-0 top-[10dvh] mx-auto z-50 w-[min(34rem,calc(100%-1.5rem))] max-h-[76dvh] rounded-2xl border shadow-2xl overflow-hidden flex flex-col outline-none backdrop-blur-2xl ${
       isDark
-        ? 'bg-[#151a22]/98 text-slate-100 border-white/12'
-        : 'bg-white/98 text-slate-900 border-slate-900/12'
+        ? 'bg-[#111113]/96 text-white border-white/[0.09]'
+        : 'bg-white/96 text-neutral-950 border-black/[0.08]'
     }`}
   >
     <DialogTitle class="sr-only">Cockpit Command Palette</DialogTitle>
@@ -138,41 +138,41 @@
       onAction={handleAction}
       class="flex flex-col min-h-0 flex-1"
     >
-      <!-- Search Bar -->
+      <!-- Minimal Search Field -->
       <div
-        class={`flex items-center gap-2.5 px-3.5 py-3 border-b ${
-          isDark ? 'border-white/10 bg-white/[0.02]' : 'border-slate-900/8 bg-slate-50/70'
+        class={`flex items-center gap-2.5 px-4 py-3.5 border-b ${
+          isDark ? 'border-white/[0.07]' : 'border-black/[0.06]'
         }`}
       >
-        <Search class={`w-4 h-4 shrink-0 ${isDark ? 'text-slate-400' : 'text-slate-500'}`} />
+        <Search class={`w-4 h-4 shrink-0 stroke-[1.75] ${isDark ? 'text-white/40' : 'text-neutral-400'}`} />
         <CommandInput
           data-testid="command-palette-input"
           aria-label="Search Port Union checkpoints, maneuvers, and controls"
-          placeholder="Jump to street, maneuver, route, or cockpit action…"
-          class={`flex-1 min-w-0 bg-transparent text-sm font-medium outline-none placeholder:font-normal ${
+          placeholder="Search street, maneuver, route, or action…"
+          class={`flex-1 min-w-0 bg-transparent text-[14px] font-normal outline-none ${
             isDark
-              ? 'text-white placeholder:text-slate-500'
-              : 'text-slate-900 placeholder:text-slate-400'
+              ? 'text-white placeholder:text-white/35'
+              : 'text-neutral-950 placeholder:text-neutral-400'
           }`}
         />
         <kbd
-          class={`hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-mono-num font-bold border ${
+          class={`hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-md text-[10.5px] font-mono-num border ${
             isDark
-              ? 'bg-white/6 border-white/10 text-slate-400'
-              : 'bg-white border-slate-900/10 text-slate-500'
+              ? 'bg-white/[0.05] border-white/[0.08] text-white/45'
+              : 'bg-black/[0.03] border-black/[0.07] text-neutral-400'
           }`}
         >
-          ESC
+          Esc
         </kbd>
       </div>
 
       <!-- Filtered Command List -->
-      <CommandList class="flex-1 min-h-0 max-h-[54dvh] overflow-y-auto custom-scroll p-2 space-y-2">
+      <CommandList class="flex-1 min-h-0 max-h-[54dvh] overflow-y-auto custom-scroll p-2 space-y-2.5">
         {#each groups as group (group.id)}
           <CommandGroup class="space-y-0.5">
             <CommandGroupLabel
-              class={`px-2.5 pt-1.5 pb-1 text-[10px] font-bold uppercase tracking-[0.08em] ${
-                isDark ? 'text-slate-400' : 'text-slate-500'
+              class={`px-2.5 pt-1.5 pb-1 text-[11px] font-medium tracking-tight ${
+                isDark ? 'text-white/40' : 'text-neutral-400'
               }`}
             >
               {group.label}
@@ -185,32 +185,34 @@
                 label={item.label}
                 keywords={[...item.keywords, ...(item.subtitle ? [item.subtitle] : [])]}
                 data-testid={`command-item-${item.id}`}
-                class={`command-palette-item group flex items-center gap-2.5 px-2.5 py-2 rounded-xl cursor-pointer transition-colors select-none outline-none ${
+                class={`command-palette-item group flex items-center gap-3 px-2.5 py-2 rounded-xl cursor-pointer transition-colors select-none outline-none ${
                   isDark
-                    ? 'text-slate-200 data-[highlighted]:bg-blue-500/20 data-[highlighted]:text-white'
-                    : 'text-slate-800 data-[highlighted]:bg-blue-600/10 data-[highlighted]:text-slate-950'
+                    ? 'text-white/85 data-[highlighted]:bg-white/[0.08] data-[highlighted]:text-white'
+                    : 'text-neutral-800 data-[highlighted]:bg-black/[0.05] data-[highlighted]:text-neutral-950'
                 }`}
               >
                 <span
                   class={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
                     item.active
-                      ? 'bg-blue-600 text-white'
+                      ? isDark
+                        ? 'bg-white text-neutral-950'
+                        : 'bg-neutral-950 text-white'
                       : isDark
-                        ? 'bg-white/6 text-slate-300 group-data-[highlighted]:bg-blue-500/30 group-data-[highlighted]:text-blue-200'
-                        : 'bg-slate-900/5 text-slate-600 group-data-[highlighted]:bg-blue-600/15 group-data-[highlighted]:text-blue-700'
+                        ? 'bg-white/[0.05] text-white/60 group-data-[highlighted]:text-white'
+                        : 'bg-black/[0.04] text-neutral-500 group-data-[highlighted]:text-neutral-950'
                   }`}
                 >
-                  <Icon class="w-3.5 h-3.5" />
+                  <Icon class="w-3.5 h-3.5 stroke-[1.75]" />
                 </span>
 
                 <div class="min-w-0 flex-1">
-                  <div class="text-[12.5px] font-semibold leading-snug truncate">
+                  <div class="text-[13px] font-medium tracking-[-0.01em] leading-snug truncate">
                     <CommandItemText>{item.label}</CommandItemText>
                   </div>
                   {#if item.subtitle}
                     <div
-                      class={`text-[11px] leading-snug truncate mt-0.5 ${
-                        isDark ? 'text-slate-400' : 'text-slate-500'
+                      class={`text-[11.5px] font-normal leading-snug truncate mt-0.5 ${
+                        isDark ? 'text-white/45' : 'text-neutral-500'
                       }`}
                     >
                       {item.subtitle}
@@ -220,12 +222,14 @@
 
                 {#if item.badge}
                   <span
-                    class={`shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-mono-num font-bold ${
+                    class={`shrink-0 px-1.5 py-0.5 rounded-md text-[11px] font-mono-num ${
                       item.active
-                        ? 'bg-blue-600 text-white'
+                        ? isDark
+                          ? 'bg-white text-neutral-950 font-medium'
+                          : 'bg-neutral-950 text-white font-medium'
                         : isDark
-                          ? 'bg-white/8 text-slate-300'
-                          : 'bg-slate-900/6 text-slate-600'
+                          ? 'text-white/45'
+                          : 'text-neutral-500'
                     }`}
                   >
                     {item.badge}
@@ -235,10 +239,10 @@
                 {#if item.shortcut}
                   <CommandShortcut
                     shortcut={item.shortcut}
-                    class={`shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-mono-num font-bold border ${
+                    class={`shrink-0 px-1.5 py-0.5 rounded-md text-[10.5px] font-mono-num border ${
                       isDark
-                        ? 'bg-white/6 border-white/10 text-slate-300'
-                        : 'bg-slate-100 border-slate-900/10 text-slate-600'
+                        ? 'bg-white/[0.05] border-white/[0.08] text-white/55'
+                        : 'bg-black/[0.03] border-black/[0.07] text-neutral-500'
                     }`}
                   />
                 {/if}
@@ -248,26 +252,26 @@
         {/each}
 
         <CommandEmpty
-          class={`py-10 px-4 text-center text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}
+          class={`py-10 px-4 text-center text-[13px] ${isDark ? 'text-white/45' : 'text-neutral-400'}`}
         >
-          No Port Union checkpoints, maneuvers, or cockpit actions match "{query}".
+          No matches for "{query}".
         </CommandEmpty>
       </CommandList>
 
-      <!-- Subtle Keyboard Footer -->
+      <!-- Quiet Footer -->
       <div
-        class={`flex items-center justify-between px-3.5 py-2 border-t text-[10.5px] ${
+        class={`flex items-center justify-between px-4 py-2 border-t text-[11px] ${
           isDark
-            ? 'border-white/10 bg-white/[0.02] text-slate-400'
-            : 'border-slate-900/8 bg-slate-50/80 text-slate-500'
+            ? 'border-white/[0.07] text-white/40'
+            : 'border-black/[0.06] text-neutral-400'
         }`}
       >
         <div class="flex items-center gap-3">
-          <span><strong class="font-semibold">↑↓</strong> Navigate</span>
-          <span><strong class="font-semibold">↵</strong> Execute</span>
-          <span><strong class="font-semibold">Esc</strong> Close</span>
+          <span>↑↓ Navigate</span>
+          <span>↵ Select</span>
+          <span>Esc Close</span>
         </div>
-        <span class="font-mono-num opacity-80">Port Union G2 Cockpit</span>
+        <span>Port Union G2</span>
       </div>
     </Command>
   </DialogContent>
